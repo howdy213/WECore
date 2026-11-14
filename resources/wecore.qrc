@@ -1,0 +1,8 @@
+<RCC>
+    <qresource prefix="/wecore/icons">
+        <file alias="chevron-down.svg">icons/chevron-down.svg</file>
+        <file alias="chevron-up.svg">icons/chevron-up.svg</file>
+        <file alias="chevron-down-light.svg">icons/chevron-down-light.svg</file>
+        <file alias="chevron-up-light.svg">icons/chevron-up-light.svg</file>
+    </qresource>
+</RCC>

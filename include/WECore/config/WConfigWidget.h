@@ -1,4 +1,7 @@
 /**
+ * @file WConfigWidget.h
+ * @brief Editable configuration tree widget.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -27,7 +30,9 @@
 #include <QVBoxLayout>
 #include <QLabel>
 #include <QHash>
+#include <QSet>
 #include <QShowEvent>
+#include <QHideEvent>
 #include "WConfig.h"
 #include "WConfigGroupWidget.h"
 #include "WConfigItemWidget.h"
@@ -84,6 +89,7 @@ public:
     void setItemAdjuster(const QString& key, WConfigItemAdjuster adjuster);
 protected:
     void showEvent(QShowEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
 
 private slots:
     void onTreeItemClicked(QTreeWidgetItem* item, int column);
@@ -92,6 +98,8 @@ private slots:
     void onAddItemClicked();
     void onRemoveItemClicked();
     void onConfigChanged(we::config::WConfigDataBase* data);
+    void onStructureChanged(we::config::StructureChange change,
+                            const QString& path);
 
 private:
     WConfig* m_config;
@@ -110,25 +118,27 @@ private:
     WConfigItemWidget* m_selectedItemWidget = nullptr;
     QList<WConfigItemWidget*> m_itemWidgets;             // Standalone item widgets
     QList<WConfigGroupWidget*> m_groupWidgets;           // Merged-group widgets
+    // Items that currently need a restart (RestartRequired + modified), kept up to
+    // date incrementally by refreshRestartState(data). Rebuilt by a full rescan.
+    QSet<WConfigDataBase*> m_restartModified;
     QList<std::function<bool(WConfig*)>> m_verifications;
     WConfigTemporaryChange m_temporaryChangeCallback;
     // Entry point of the temporary-value notification: run for an item widget and
     // for every group member, with the item the editor belongs to.
     void onTemporaryValueChanged(WConfigDataBase* data);
-    // Re-applies the visibleWhen() rule of every item on the page.
-    void refreshItemVisibility();
+    // Re-applies the visibleWhen() rule of the items that follow @p data (matching
+    // widgets only; the widget list is always iterated live, group members included).
+    void refreshItemVisibility(WConfigDataBase* data);
+    // Wires a group member: item adjuster and temporary-change notification.
+    void hookMember(WConfigItemWidget* w, const QString& key);
     WConfigContentLayout m_contentMode = WConfigContentLayout::Vertical;
     // Item adjusters keyed by "viewerPath/configKey".
     QHash<QString, WConfigItemAdjuster> m_itemAdjusters;
     QLayout* m_customLayout = nullptr;   // Fully custom layout (owned)
     bool m_pendingLayoutApply = false;   // Layout change pending until show
-    // Root-viewer lock/unlock, called only from the constructor, destructor and save.
-    // m_lockHeld tracks whether this instance holds the lock: it prevents re-locking
-    // (which would accumulate the count) and ensures we only release the lock we took
-    // (the root's lock may be held by a third party, so isLocked() must not decide).
-    void acquireLock();
-    void releaseLock();
-    bool m_lockHeld = false;
+    // A long-lived (embedded) page may stay alive without ever being closed, so its
+    // editors can hold stale values. Re-read them once it becomes visible again.
+    bool m_needsReloadOnShow = false;
     int m_gridRow = 0;                   // Current insertion row in grid/form mode
     void clearContentWidgets();
     void clearContentLayout();
@@ -148,6 +158,12 @@ private:
     void refreshCurrentPage();
     void setupAcceptPolicyButtons(WConfigViewer* viewer);
     void updateRestartPrompt();
+    // Incremental variant: re-evaluates @p data and its children only. A null
+    // @p data falls back to a full rescan. Kept under a distinct name so the
+    // overload-free &WConfigWidget::updateRestartPrompt stays usable in connects.
+    void refreshRestartState(WConfigDataBase* data);
+    // Derive the restart prompt from m_restartModified.
+    void syncRestartLabel();
     void forEachConfigData(std::function<void(WConfigDataBase*)> func);
 };
 

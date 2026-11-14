@@ -1,4 +1,7 @@
 /**
+ * @file WConfigViewer.h
+ * @brief Read-only view of a configuration tree.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -22,9 +25,11 @@
 
 #include "WConfigDataBase.h"
 #include <QAtomicInt>
+#include <QHash>
 #include <QList>
 #include <QPair>
 #include <QString>
+#include <QStringList>
 #include <functional>
 
 class QLayout;
@@ -84,11 +89,21 @@ public:
     QString name() const { return m_name; }
     /// Rename this directory. Only used when a sub-config is mounted: its own root
     /// is unnamed and must take the name of the mount point in the host tree.
-    void setName(const QString &name) { m_name = name; }
+    void setName(const QString &name) {
+        if (m_parent)
+            m_parent->m_indexDirty = true; // the parent's name index must be rebuilt
+        m_name = name;
+    }
     /// Reparent this directory. Only used for mounted sub-config roots: their own
     /// root starts orphaned and must point at the host directory they live in,
     /// otherwise fullPath(), policy and lock lookup would not see the host tree.
-    void setParent(WConfigViewer *parent) { m_parent = parent; }
+    void setParent(WConfigViewer *parent) {
+        if (m_parent)
+            m_parent->m_indexDirty = true;
+        m_parent = parent;
+        if (m_parent)
+            m_parent->m_indexDirty = true;
+    }
     QString fullPath() const;
     WConfigViewer *parent() const { return m_parent; }
 
@@ -129,6 +144,17 @@ public:
     DeletionPolicy deletionPolicy() const { return m_deletionPolicy; }
     void setDeletionPolicy(DeletionPolicy policy) { m_deletionPolicy = policy; }
 
+    // ---- Display filter (UI only) ----
+    // Restricts which items the settings UI renders for this directory. It never
+    // touches the stored data, so a hidden item is still persisted and readable.
+    void setDisplayFilter(WConfigFilterMode mode, const QStringList &keys);
+    WConfigFilterMode displayFilterMode() const { return m_filterMode; }
+    const QStringList &displayFilterKeys() const { return m_filterKeys; }
+    // Whether @p key may be rendered here. The filter is merged along the whole
+    // ancestor chain: an ancestor Blacklist wins over anything below it, a
+    // Whitelist with an empty key list means "show everything".
+    bool isDisplayAllowed(const QString &key) const;
+
     bool isFromTemplate() const { return m_isFromTemplate; }
     void setIsFromTemplate(bool fromTemplate) { m_isFromTemplate = fromTemplate; }
 
@@ -149,13 +175,29 @@ public:
     bool isEffectivelyLocked() const;
 
 private:
+    // Lookup index: name→child viewer and key→data item. It is (re)built lazily
+    // the first time a lookup runs after a structural change, which keeps
+    // findChildViewer()/findConfigData() from walking the child list segment by
+    // segment on every call. The index is only ever a cache: it is rebuilt
+    // whenever its size no longer matches the underlying list (which catches raw
+    // mutations through mutableChildren()/mutableConfigData()) and whenever
+    // m_indexDirty was raised by a rename or reparent.
+    void rebuildIndex() const;
+    bool indexStale() const;
+
+private:
     QAtomicInt m_lockCount = 0;
     QString m_name;
     WConfigViewer *m_parent;
     QList<WConfigViewer *> m_children;
     QList<WConfigDataBase *> m_configData;
+    mutable QHash<QString, WConfigViewer *> m_childIndex;
+    mutable QHash<QString, WConfigDataBase *> m_itemIndex;
+    mutable bool m_indexDirty = true;
     AcceptPolicy m_acceptPolicy = AcceptPolicy::DEFAULT;
     DeletionPolicy m_deletionPolicy = DeletionPolicy::AllowNonTemplateOnly;
+    WConfigFilterMode m_filterMode = WConfigFilterMode::None;
+    QStringList m_filterKeys;
     bool m_isFromTemplate = false;
     QString m_displayName;
     QString m_description; // shown as a tooltip

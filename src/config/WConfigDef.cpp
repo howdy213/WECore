@@ -1,4 +1,7 @@
 /**
+ * @file WConfigDef.cpp
+ * @brief Implementation of the configuration type factories.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

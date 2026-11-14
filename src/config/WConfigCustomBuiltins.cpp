@@ -1,4 +1,7 @@
 /**
+ * @file WConfigCustomBuiltins.cpp
+ * @brief Implementation of the built-in custom editors.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -23,6 +26,7 @@
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QPushButton>
+#include <QVBoxLayout>
 
 namespace we::config {
 
@@ -122,6 +126,22 @@ void WConfigColorEditor::updateSwatch() {
             : QString());
 }
 
+WConfigLabelEditor::WConfigLabelEditor(QWidget *parent) : QWidget(parent) {
+    m_label = new QLabel(this);
+    m_label->setWordWrap(true);
+    m_label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_label->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+
+    QVBoxLayout *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->addWidget(m_label);
+    setLayout(layout);
+}
+
+QVariant WConfigLabelEditor::editValue() const { return m_label->text(); }
+
+void WConfigLabelEditor::setEditValue(const QVariant &v) { m_label->setText(v.toString()); }
+
 void registerBuiltinCustomTypes() {
     WConfigCustomTypeRegistry &reg = WConfigCustomTypeRegistry::instance();
 
@@ -152,6 +172,22 @@ void registerBuiltinCustomTypes() {
         return static_cast<QWidget *>(editor);
     };
     reg.registerType(color);
+
+    // Display-only text; the item widget hides its reset/undo buttons.
+    WConfigCustomType label;
+    label.typeName = QStringLiteral("label");
+    label.serialize = [](const QVariant &v) { return v.toString(); };
+    label.deserialize = [](const QVariant &v) { return v.toString(); };
+    label.defaultValue = QString();
+    label.displayString = [](const QVariant &v) { return v.toString(); };
+    label.suppressEditButtons = true;
+    label.editorFactory = [](QWidget *parent, WCustomEditorInterface **out) {
+        WConfigLabelEditor *editor = new WConfigLabelEditor(parent);
+        if (out)
+            *out = editor;
+        return static_cast<QWidget *>(editor);
+    };
+    reg.registerType(label);
 }
 
 } // namespace we::config

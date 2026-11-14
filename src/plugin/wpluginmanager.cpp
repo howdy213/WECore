@@ -24,10 +24,20 @@
  */
 
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSet>
 #include <WECore/def/wedef.h>
 #include <WECore/metadata/wmetadocument.h>
+#include <WECore/utils/wpath.h>
 
+#include <algorithm>
+#include <exception>
+#include <type_traits>
 #include "WECore/plugin/wplugin.h"
 #include "WECore/plugin/wplugininterface.h"
 #include "WECore/plugin/wpluginmanager.h"
@@ -46,7 +56,40 @@ class WPluginManagerPrivate {
 public:
     /// Registry: instance UUID -> plugin. The manager does not own the plugins.
     QHash<QUuid, WPlugin *> plugins;
+
+    /// Plugins whose WPluginInterface::init() has already run since the last
+    /// load. The manager is the only caller of init(), so keeping this here makes
+    /// initialisation idempotent no matter how many paths reach it (the host
+    /// loader, the hot watcher, a plugin initialising its siblings, ...). The
+    /// entry is dropped again whenever the plugin is unloaded.
+    QSet<QUuid> initialized;
 };
+
+/// Invokes @p fn and turns any C++ exception thrown by plugin code into a plain
+/// failure, so that a misbehaving plugin cannot unwind through the framework
+/// and terminate the whole application. @p threw (when given) distinguishes an
+/// exception from a normal "returned false".
+template <typename Fn>
+static bool safeInvoke(Fn &&fn, bool *threw = nullptr) {
+    if (threw)
+        *threw = false;
+    try {
+        if constexpr (std::is_void_v<std::invoke_result_t<Fn>>) {
+            fn();
+            return true;
+        } else {
+            return fn();
+        }
+    } catch (const std::exception &) {
+        if (threw)
+            *threw = true;
+        return false;
+    } catch (...) {
+        if (threw)
+            *threw = true;
+        return false;
+    }
+}
 
 // Construction / Destruction
 
@@ -58,22 +101,87 @@ WPluginManager::~WPluginManager() = default;
 
 // Plugin registration
 
+/// Finds the instance UUID already assigned to @p plugin by a previous run.
+///
+/// The plugins folder is read-only, so the assignment lives in
+/// `<module>/data/<local uuid>/config.json`. That file is matched by the
+/// plugin's fixed UUID, falling back to the descriptor path it was created from.
+static QUuid findExistingLocalUuid(const WPlugin *plugin) {
+    if (!plugin)
+        return QUuid();
+
+    const QDir dataRoot(WPath().getDataFolder());
+    if (!dataRoot.exists())
+        return QUuid();
+
+    const QUuid pluginUuid = plugin->uuid();
+    const QString descriptor = plugin->configPath();
+    const QFileInfoList folders =
+        dataRoot.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    for (const QFileInfo &folder : folders) {
+        const QUuid id(folder.fileName());
+        if (id.isNull())
+            continue;
+
+        QFile file(QDir(folder.absoluteFilePath()).filePath(
+            QString::fromLatin1(Package::ConfigFile)));
+        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+            continue;
+        const QJsonObject cfg =
+            QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        if (cfg.isEmpty())
+            continue;
+
+        const QUuid storedUuid(cfg.value(Plugin::Uuid).toString());
+        if (!pluginUuid.isNull() && storedUuid == pluginUuid)
+            return id;
+        if (!descriptor.isEmpty() &&
+            cfg.value(Plugin::ConfigPath).toString() == descriptor)
+            return id;
+    }
+    return QUuid();
+}
+
 bool WPluginManager::addPlugin(WPlugin *plugin) {
     Q_D(WPluginManager);
     if (!plugin)
         return false;
 
     QUuid newId = plugin->localUuid();
+    // No id declared by the descriptor: reuse the one persisted in the data
+    // folder so a restart or rescan keeps the same instance.
+    if (newId.isNull())
+        newId = findExistingLocalUuid(plugin);
     if (newId.isNull())
         newId = QUuid::createUuid();
+
+    // Already registered (for example a repeated scan): keep the first instance
+    // so that a rescan cannot create duplicate registrations.
+    if (d->plugins.contains(newId))
+        return false;
+
     plugin->setMetaData(Plugin::LocalUuid, newId);
-    plugin->getMetaDocument().save(plugin->configPath());
+
+    // Unified storage root <module folder>/data/<local uuid>/ holds only two
+    // entries: config.json (this plugin's configuration) and data/ (its data).
+    WPath().ensureDataFolder(newId);
+    // Restore the state the previous run persisted in config.json.
+    plugin->loadInstanceConfig();
 
     const QString baseName = plugin->name();
     const QString uniqueName = makeUniquePluginName(baseName, newId);
     plugin->setName(uniqueName);
+    // The descriptor is never modified; persist straight into the data folder.
+    plugin->persistMetaData();
 
     d->plugins.insert(newId, plugin);
+
+    // A plugin that was disabled in a previous run must not be loaded.
+    if (!plugin->enabled())
+        plugin->setState(PluginState::Disabled);
+
+    emit pluginListChanged();
     return true;
 }
 
@@ -100,10 +208,75 @@ bool WPluginManager::loadPlugin(WPlugin *plugin) {
         return true;
     }
 
-    // TODO: Check plugin dependencies before loading.
-    bool result = plugin->load();
+    // A disabled plugin is never loaded; keep it parked in the Disabled state.
+    if (!isPluginEnabled(plugin)) {
+        plugin->setLastError(tr("The plugin is disabled"));
+        if (plugin->getState() != PluginState::Disabled) {
+            plugin->setState(PluginState::Disabled);
+            emit pluginStateChanged(localUuid, PluginState::Disabled);
+        }
+        return false;
+    }
+
+    // Dependencies must be registered and enabled before the backend loads.
+    const QStringList missing = missingDependencies(plugin);
+    if (!missing.isEmpty()) {
+        const QString msg =
+            tr("Missing dependencies: %1").arg(missing.join(QStringLiteral(", ")));
+        plugin->setLastError(msg);
+        plugin->setState(PluginState::Error);
+        emit pluginStateChanged(localUuid, PluginState::Error);
+        qWarning() << "WPluginManager::loadPlugin:" << plugin->name() << msg;
+        return false;
+    }
+
+    // A plugin on a dependency cycle can never be loaded in dependency order;
+    // reject it explicitly instead of loading an arbitrary, unstable order.
+    if (dependencyCycles().contains(localUuid)) {
+        const QString msg = tr("The plugin is part of a dependency cycle");
+        plugin->setLastError(msg);
+        plugin->setState(PluginState::Error);
+        emit pluginStateChanged(localUuid, PluginState::Error);
+        qWarning() << "WPluginManager::loadPlugin:" << plugin->name() << msg;
+        return false;
+    }
+
+    // Persist a load guard before touching the backend. If this process dies
+    // inside load()/init(), the guard survives and the next start-up detects
+    // the crash (see detectCrashes()).
+    plugin->setLoadGuard(true);
+    plugin->persistMetaData();
+
+    bool threw = false;
+    const bool result = safeInvoke([plugin] { return plugin->load(); }, &threw);
+    if (result) {
+        plugin->setLastError(QString());
+    } else {
+        // The process survived, so this is a normal failure, not a crash:
+        // drop the guard right away (initPlugin() also clears it on success).
+        plugin->setLoadGuard(false);
+        plugin->persistMetaData();
+        if (threw)
+            plugin->setLastError(tr("The plugin crashed while loading"));
+        else if (plugin->lastError().isEmpty())
+            plugin->setLastError(tr("Failed to load the plugin backend"));
+    }
+    emit pluginStateChanged(localUuid, plugin->getState());
 
     return result;
+}
+
+/// Unregisters the plugin's stub widget from the widget manager, if any, and
+/// releases the placeholder QObject created during initPlugin().
+static void removePluginWidget(WPlugin *plugin) {
+    auto *widgetMgr = WApp ? WApp->getWEClass()->widgetManager() : nullptr;
+    if (!widgetMgr)
+        return;
+    QObject *widget = widgetMgr->getWidget(plugin->localUuid());
+    if (!widget)
+        return;
+    widgetMgr->removeWidget(plugin->localUuid());
+    widget->deleteLater();
 }
 
 bool WPluginManager::unloadPlugin(WPlugin *plugin) {
@@ -119,9 +292,35 @@ bool WPluginManager::unloadPlugin(WPlugin *plugin) {
     if (it == d->plugins.end())
         return false;
 
+    removePluginWidget(plugin);
+
     if (!it.value()->unload())
         return false;
 
+    d->initialized.remove(id);
+    emit pluginStateChanged(id, it.value()->getState());
+    return true;
+}
+
+bool WPluginManager::removePlugin(WPlugin *plugin) {
+    Q_D(WPluginManager);
+    if (!plugin)
+        return false;
+
+    const QUuid id = plugin->localUuid();
+    auto it = d->plugins.find(id);
+    if (it == d->plugins.end() || it.value() != plugin)
+        return false;
+
+    if (plugin->available()) {
+        removePluginWidget(plugin);
+        plugin->unload();
+    }
+
+    d->plugins.erase(it);
+    d->initialized.remove(id);
+    emit pluginStateChanged(id, plugin->getState());
+    emit pluginListChanged();
     return true;
 }
 
@@ -138,7 +337,13 @@ bool WPluginManager::hotUnloadPlugin(WPlugin *plugin) {
     if (it == d->plugins.end())
         return false;
 
-    return it.value()->unload();
+    removePluginWidget(plugin);
+
+    const bool ok = it.value()->unload();
+    if (ok)
+        d->initialized.remove(id);
+    emit pluginStateChanged(id, it.value()->getState());
+    return ok;
 }
 
 // Snapshot the keys first: erasing while iterating would invalidate iterators.
@@ -148,8 +353,10 @@ void WPluginManager::unloadAllPlugins() {
     for (const QUuid &id : ids) {
         auto it = d->plugins.find(id);
         if (it != d->plugins.end()) {
-            if (it.value()->unload())
+            if (it.value()->unload()) {
+                d->initialized.remove(id);
                 d->plugins.erase(it);
+            }
         }
     }
 }
@@ -165,12 +372,33 @@ bool WPluginManager::initPlugin(WPlugin *plugin, InitDataProc proc) {
     if (!d->plugins.contains(plugin->localUuid()))
         return false;
 
+    // Idempotent: a plugin is initialised at most once per load cycle. Callers
+    // may reach this through different paths, and loadPlugin() reports success
+    // for an already loaded plugin, so without this guard init() would run twice.
+    const QUuid id = plugin->localUuid();
+    if (d->initialized.contains(id))
+        return true;
+
+    // Reaching this point means the process survived load() and is about to run
+    // the plugin's init(); whatever the outcome, the load guard is cleared on
+    // exit because the process did not die.
+    struct GuardReset {
+        WPlugin *plugin;
+        ~GuardReset() {
+            if (plugin && plugin->loadGuard()) {
+                plugin->setLoadGuard(false);
+                plugin->persistMetaData();
+            }
+        }
+    } guardReset{plugin};
+
     const QString type = plugin->type();
 
-    // EXE plugins may opt out of initialisation by setting "Init" to "default".
+    // EXE plugins may opt out of initialisation: an empty "Init" (or the
+    // legacy literal "default") skips initialisation.
     if (type == QLatin1String("exe")) {
         const QString initFlag = plugin->initArg();
-        if (initFlag == QLatin1String("default"))
+        if (initFlag.isEmpty() || initFlag == QLatin1String("default"))
             return false;
     }
 
@@ -185,6 +413,9 @@ bool WPluginManager::initPlugin(WPlugin *plugin, InitDataProc proc) {
     varPlugin.setValue(plugin);
     data.map.insert(Data::WEBase, varBase);
     data.map.insert(Data::Plugin, varPlugin);
+    // Tell the plugin whether the framework elected it as THE main widget, so
+    // that only one host performs the shared (e.g. plugin loading) work.
+    data.map.insert(Data::IsMainWidget, plugin->isActiveMainWidget());
     data.object = new QObject(this);
 
     // Register the plugin widget with the global widget manager.
@@ -193,7 +424,21 @@ bool WPluginManager::initPlugin(WPlugin *plugin, InitDataProc proc) {
     widgetMgr->setAttr(data.object, Widget::ParentUuid, plugin->localUuid());
 
     proc(data);
-    return iface->init(data);
+    bool threw = false;
+    const bool ok = safeInvoke([iface, &data] { return iface->init(data); }, &threw);
+    if (ok) {
+        plugin->setLastError(QString());
+        // A successful init clears the consecutive crash counter.
+        plugin->setCrashCount(0);
+        plugin->persistMetaData();
+        d->initialized.insert(id);
+    } else if (threw) {
+        plugin->setLastError(tr("The plugin crashed while initialising"));
+    } else if (plugin->lastError().isEmpty()) {
+        plugin->setLastError(tr("Plugin initialisation failed"));
+    }
+    emit pluginStateChanged(plugin->localUuid(), plugin->getState());
+    return ok;
 }
 
 // Queries
@@ -229,6 +474,257 @@ QVector<WPlugin *> WPluginManager::allPluginsInst() const {
     return d->plugins.values().toVector();
 }
 
+// Dependency resolution & ordering
+
+/// Matches a dependency reference against a plugin's fixed UUID, instance UUID
+/// or (legacy) display name.
+WPlugin *WPluginManager::findDependency(const QString &ref) const {
+    Q_D(const WPluginManager);
+    if (ref.isEmpty())
+        return nullptr;
+
+    const QUuid refUuid(ref);
+    for (auto it = d->plugins.cbegin(); it != d->plugins.cend(); ++it) {
+        WPlugin *candidate = it.value();
+        if (!refUuid.isNull() && (candidate->uuid() == refUuid ||
+                                  candidate->localUuid() == refUuid))
+            return candidate;
+        if (candidate->name() == ref)
+            return candidate;
+    }
+    return nullptr;
+}
+
+QStringList WPluginManager::missingDependencies(WPlugin *plugin) const {
+    QStringList missing;
+    if (!plugin)
+        return missing;
+
+    const QStringList deps = plugin->dependencies();
+    for (const QString &dep : deps) {
+        if (dep.isEmpty())
+            continue;
+        WPlugin *provider = findDependency(dep);
+        if (!provider || provider == plugin || !isPluginEnabled(provider))
+            missing.append(dep);
+    }
+    return missing;
+}
+
+QVector<QUuid> WPluginManager::topologicalOrder() const {
+    return dependencyOrder(nullptr);
+}
+
+QSet<QUuid> WPluginManager::dependencyCycles() const {
+    QSet<QUuid> cyclic;
+    dependencyOrder(&cyclic);
+    return cyclic;
+}
+
+QVector<QUuid> WPluginManager::dependencyOrder(QSet<QUuid> *cyclic) const {
+    Q_D(const WPluginManager);
+
+    const QVector<QUuid> ids = d->plugins.keys().toVector();
+    QHash<QUuid, int> indegree;
+    QHash<QUuid, QVector<QUuid>> dependents; // provider -> plugins relying on it
+
+    for (const QUuid &id : ids)
+        indegree.insert(id, 0);
+
+    for (const QUuid &id : ids) {
+        WPlugin *plugin = d->plugins.value(id);
+        // Optional dependencies only influence load order when present: a missing
+        // provider is skipped below, so they never block loading.
+        QStringList deps = plugin->dependencies();
+        deps += plugin->optionalDependencies();
+        for (const QString &dep : deps) {
+            WPlugin *provider = findDependency(dep);
+            if (!provider || provider == plugin ||
+                !indegree.contains(provider->localUuid()))
+                continue;
+            dependents[provider->localUuid()].append(id);
+            indegree[id] += 1;
+        }
+    }
+
+    QVector<QUuid> queue;
+    for (const QUuid &id : ids) {
+        if (indegree.value(id) == 0)
+            queue.append(id);
+    }
+
+    QVector<QUuid> ordered;
+    while (!queue.isEmpty()) {
+        const QUuid id = queue.takeFirst();
+        ordered.append(id);
+        for (const QUuid &dependent : dependents.value(id)) {
+            if (--indegree[dependent] == 0)
+                queue.append(dependent);
+        }
+    }
+
+    // Cyclic nodes cannot be ordered; append them so none is dropped.
+    if (ordered.size() != ids.size()) {
+        for (const QUuid &id : ids) {
+            if (!ordered.contains(id)) {
+                if (cyclic)
+                    cyclic->insert(id);
+                ordered.append(id);
+            }
+        }
+    }
+    return ordered;
+}
+
+// Enable / disable
+
+bool WPluginManager::isPluginEnabled(const WPlugin *plugin) const {
+    return plugin && plugin->enabled() && !plugin->tempDisabled();
+}
+
+// Crash recovery
+
+/// Flags every plugin whose previous run died while loading it. The persisted
+/// load guard is the marker written by loadPlugin() before it touches the
+/// backend; a value surviving to the next start-up can only mean the process
+/// terminated abnormally in between.
+QVector<QUuid> WPluginManager::detectCrashes() {
+    Q_D(WPluginManager);
+    QVector<QUuid> crashed;
+    const QVector<WPlugin *> plugins = d->plugins.values().toVector();
+    for (WPlugin *plugin : plugins) {
+        if (!plugin->loadGuard())
+            continue;
+
+        const int count = plugin->crashCount() + 1;
+        plugin->setCrashCount(count);
+        plugin->setLastCrash(QDateTime::currentDateTime().toString(Qt::ISODate));
+        plugin->setLoadGuard(false);
+        plugin->persistMetaData();
+
+        if (plugin->getState() != PluginState::Disabled)
+            plugin->setState(PluginState::Crashed);
+
+        crashed.append(plugin->localUuid());
+        emit pluginCrashed(plugin->localUuid(), count);
+        emit pluginStateChanged(plugin->localUuid(), plugin->getState());
+    }
+    return crashed;
+}
+
+bool WPluginManager::setPluginTempDisabled(WPlugin *plugin, bool disabled) {
+    Q_D(WPluginManager);
+    if (!plugin || !d->plugins.contains(plugin->localUuid()))
+        return false;
+
+    plugin->setTempDisabled(disabled);
+    plugin->persistMetaData();
+
+    const QUuid id = plugin->localUuid();
+    if (disabled) {
+        if (plugin->available()) {
+            removePluginWidget(plugin);
+            plugin->unload();
+        }
+        d->initialized.remove(id);
+        if (plugin->getState() != PluginState::Disabled)
+            plugin->setState(PluginState::Disabled);
+    } else {
+        // Re-enabling clears the crash history so the plugin gets a fresh start.
+        plugin->setCrashCount(0);
+        plugin->persistMetaData();
+        if (plugin->getState() == PluginState::Disabled ||
+            plugin->getState() == PluginState::Crashed)
+            plugin->setState(PluginState::Unloaded);
+    }
+
+    emit pluginStateChanged(id, plugin->getState());
+    emit pluginListChanged();
+    return true;
+}
+
+QVector<QUuid> WPluginManager::crashedPlugins() const {
+    Q_D(const WPluginManager);
+    QVector<QUuid> ids;
+    for (auto it = d->plugins.cbegin(); it != d->plugins.cend(); ++it) {
+        if (it.value()->getState() == PluginState::Crashed)
+            ids.append(it.key());
+    }
+    return ids;
+}
+
+bool WPluginManager::setPluginEnabled(WPlugin *plugin, bool enabled) {
+    Q_D(WPluginManager);
+    if (!plugin || !d->plugins.contains(plugin->localUuid()))
+        return false;
+
+    if (plugin->enabled() == enabled)
+        return true;
+
+    plugin->setEnabled(enabled);
+    // Persist the switch into the plugin's instance configuration
+    // (data/<local uuid>/config.json); the plugins folder stays untouched.
+    plugin->persistMetaData();
+
+    const QUuid id = plugin->localUuid();
+    if (!enabled) {
+        if (plugin->available())
+            removePluginWidget(plugin);
+        if (plugin->available())
+            plugin->unload();
+        d->initialized.remove(id);
+        plugin->setLastError(QString());
+        if (plugin->getState() != PluginState::Disabled)
+            plugin->setState(PluginState::Disabled);
+    } else if (plugin->getState() == PluginState::Disabled) {
+        plugin->setState(PluginState::Unloaded);
+    }
+
+    emit pluginStateChanged(id, plugin->getState());
+    emit pluginListChanged();
+    return true;
+}
+
+// Main widget election
+
+QUuid WPluginManager::electMainWidget(const QUuid &preferred) {
+    Q_D(WPluginManager);
+
+    QVector<WPlugin *> candidates;
+    for (auto it = d->plugins.cbegin(); it != d->plugins.cend(); ++it) {
+        WPlugin *plugin = it.value();
+        if (plugin->mainWidget() && isPluginEnabled(plugin))
+            candidates.append(plugin);
+    }
+
+    // Deterministic order keeps the election stable between runs.
+    std::sort(candidates.begin(), candidates.end(),
+              [](WPlugin *a, WPlugin *b) {
+                  return a->localUuid().toString() < b->localUuid().toString();
+              });
+
+    WPlugin *chosen = nullptr;
+    if (!preferred.isNull()) {
+        for (WPlugin *candidate : candidates) {
+            if (candidate->localUuid() == preferred ||
+                candidate->uuid() == preferred) {
+                chosen = candidate;
+                break;
+            }
+        }
+    }
+    // A single candidate needs no user input; several are ambiguous (the host
+    // is expected to prompt and call again with a valid @p preferred).
+    if (!chosen && candidates.size() == 1)
+        chosen = candidates.first();
+
+    for (WPlugin *candidate : candidates)
+        candidate->setActiveMainWidget(candidate == chosen);
+
+    emit pluginListChanged();
+    return chosen ? chosen->localUuid() : QUuid();
+}
+
 // Metadata persistence
 
 QVariant WPluginManager::setPluginData(const QUuid &id, const QString &key,
@@ -255,7 +751,19 @@ bool WPluginManager::sendMsg(WMessage &msg) {
     if (!iface)
         return false;
 
-    iface->recMsg(msg);
+    bool threw = false;
+    if (!safeInvoke([iface, &msg] { iface->recMsg(msg); }, &threw)) {
+        if (threw) {
+            // A plugin that throws while handling a message must not take the
+            // host down; park it in the Error state so it can be recovered.
+            const QUuid id = plugin->localUuid();
+            plugin->setLastError(tr("The plugin crashed while handling a message"));
+            if (plugin->getState() != PluginState::Disabled)
+                plugin->setState(PluginState::Error);
+            emit pluginStateChanged(id, plugin->getState());
+        }
+        return false;
+    }
     return true;
 }
 

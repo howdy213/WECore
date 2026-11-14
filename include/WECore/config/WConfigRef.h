@@ -1,4 +1,7 @@
 /**
+ * @file WConfigRef.h
+ * @brief Reference to a configuration item shared between views.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

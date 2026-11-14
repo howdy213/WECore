@@ -1,4 +1,7 @@
 /**
+ * @file WConfigRef.cpp
+ * @brief Implementation of WConfigRef.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -43,7 +46,14 @@ bool WConfigItemRef::setValue(const QVariant &val, bool force) {
     if (!force)
         if (isEffectivelyLocked())
             return false;
-    return m_data ? m_data->setTemporary(val) : false;
+    if (!m_data)
+        return false;
+    const bool changed = m_data->setTemporary(val);
+    // A reference write is an external change: notify observers (such as settings
+    // pages) to refresh their display.
+    if (changed)
+        m_data->notifyChange();
+    return changed;
 }
 
 void WConfigItemRef::lock() {
@@ -108,7 +118,9 @@ bool WConfigDirRef::fromMap(const QVariantMap &map, bool force) {
     for (auto it = map.begin(); it != map.end(); ++it) {
         WConfigDataBase *data = m_viewer->getConfigData(it.key());
         if (data) {
-            if (!data->setTemporary(it.value()))
+            if (data->setTemporary(it.value()))
+                data->notifyChange(); // Reference write is an external change: notify observers.
+            else
                 ok = false;
         } else {
             qWarning() << "WConfigDirRef::fromMap: key not found" << it.key();
@@ -167,7 +179,12 @@ bool WConfigDirRef::setRelative(const QString &relPath, const QVariant &val,
             // Last segment: a data item takes precedence over a subdirectory
             WConfigDataBase *data = current->getConfigData(part);
             if (data) {
-                return data->setTemporary(val);
+                const bool changed = data->setTemporary(val);
+                // A reference write is an external change: notify observers (such as
+                // settings pages) to refresh their display.
+                if (changed)
+                    data->notifyChange();
+                return changed;
             }
             WConfigViewer *child = current->findChildViewer(part);
             if (child) {
@@ -255,7 +272,8 @@ bool WConfigDirRef::fromVariant(const QVariant &variant, bool force) {
 
         WConfigDataBase *data = m_viewer->getConfigData(key);
         if (data) {
-            data->fromVariant(value);
+            if (data->fromVariant(value))
+                data->notifyChange(); // Reference write is an external change: notify observers.
             continue;
         }
 

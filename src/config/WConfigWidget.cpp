@@ -1,4 +1,7 @@
 /**
+ * @file WConfigWidget.cpp
+ * @brief Implementation of WConfigWidget.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -57,7 +60,7 @@ WConfigWidget::WConfigWidget(WConfig *config, QWidget *parent)
     mainLayout->setSpacing(Layout::RowSpacing);
     QSplitter *splitter = new QSplitter(Qt::Horizontal, this);
     m_treeWidget->setHeaderHidden(true);
-    m_treeWidget->setMinimumWidth(200);
+    m_treeWidget->setMinimumWidth(120);
     splitter->addWidget(m_treeWidget);
 
     m_rootItem = new QTreeWidgetItem();
@@ -98,9 +101,19 @@ WConfigWidget::WConfigWidget(WConfig *config, QWidget *parent)
     splitter->setSizes({200, 600});
     mainLayout->addWidget(splitter);
 
-    // Refresh the affected item widget immediately on data changes (e.g. dynamic properties).
+    // Refresh the affected item widget on data changes (e.g. dynamic properties).
+    // Queued on purpose: setValue()/setValueDirect() emit while holding the config
+    // write lock, and refreshing an editor may read the configuration again (a
+    // custom editor resolving a sibling value), which would deadlock on the
+    // non-recursive read/write lock of the same thread.
+    qRegisterMetaType<we::config::WConfigDataBase *>(
+        "we::config::WConfigDataBase*");
     connect(m_config, &WConfig::configChanged, this,
-            &WConfigWidget::onConfigChanged);
+            &WConfigWidget::onConfigChanged, Qt::QueuedConnection);
+    // Runtime tree mutations (addItem/addDirectory/remove) rebuild the current page
+    // from scratch rather than creating/removing widgets in place.
+    connect(m_config, &WConfig::structureChanged, this,
+            &WConfigWidget::onStructureChanged);
 
     QHBoxLayout *bottomLayout = new QHBoxLayout();
     m_restartLabel->setStyleSheet("color: #e67e22;");
@@ -128,31 +141,10 @@ WConfigWidget::WConfigWidget(WConfig *config, QWidget *parent)
 
     mainLayout->addLayout(bottomLayout);
 
-    acquireLock();
     updateRestartPrompt();
 }
 
-WConfigWidget::~WConfigWidget() { releaseLock(); }
-
-// Root-viewer lock/unlock, called only from the constructor, destructor and save.
-// m_lockHeld records whether this instance holds the lock: re-locking is skipped
-// (which would accumulate the count), and only the lock we took is released --
-// isLocked() is not consulted since the root's lock may be held by a third party.
-void WConfigWidget::acquireLock() {
-    if (m_lockHeld || !m_config || !m_config->document() ||
-        !m_config->document()->root())
-        return;
-    m_config->document()->root()->lock();
-    m_lockHeld = true;
-}
-
-void WConfigWidget::releaseLock() {
-    if (!m_lockHeld || !m_config || !m_config->document() ||
-        !m_config->document()->root())
-        return;
-    m_config->document()->root()->unlock();
-    m_lockHeld = false;
-}
+WConfigWidget::~WConfigWidget() = default;
 
 void WConfigWidget::addVerification(std::function<bool(WConfig *)> func) {
     if (func) {
@@ -242,6 +234,17 @@ void WConfigWidget::showEvent(QShowEvent *event) {
             onTreeItemClicked(m_treeWidget->currentItem(), 0);
         }
     }
+    if (m_needsReloadOnShow) {
+        // A resident page may never close; re-read the data when it becomes visible
+        // again to avoid showing stale values.
+        m_needsReloadOnShow = false;
+        refreshDisplay();
+    }
+}
+
+void WConfigWidget::hideEvent(QHideEvent *event) {
+    QDialog::hideEvent(event);
+    m_needsReloadOnShow = true;
 }
 
 void WConfigWidget::setContentLayout(WConfigContentLayout mode) {
@@ -341,29 +344,37 @@ WConfigItemWidget *WConfigWidget::findItemWidget(WConfigDataBase *data) {
 // Create and place a merged-group widget and wire its signals.
 void WConfigWidget::makeGroupWidget(WConfigViewer *viewer, WConfigGroupSpec *g) {
     auto *groupWidget = new WConfigGroupWidget(viewer, g, m_contentWidget);
-    // Hook so group members get item adjusters applied on every (re)build.
+    // Hook so group members are wired on every (re)build.
     groupWidget->setItemHook([this](WConfigItemWidget *w, const QString &key) {
-        applyItemAdjuster(w, key);
-        // A group's valueChanged() carries no item, so the notification is wired up
-        // per member, where the item is known. Members rebuilt later go through this
-        // hook again.
-        WConfigDataBase *data = w->configData();
-        if (data) {
-            connect(w, &WConfigItemWidget::valueChanged, this,
-                    [this, data]() { onTemporaryValueChanged(data); });
-        }
+        hookMember(w, key);
     });
-    // The constructor already created one round of members; adjust those now.
+    // The constructor already created one round of members (before the hook was set);
+    // wire those through the same path so they behave identically to rebuilt ones.
     for (auto *w : groupWidget->memberWidgets()) {
         if (w->configData())
-            applyItemAdjuster(w, w->configData()->key());
+            hookMember(w, w->configData()->key());
     }
     addContentWidget(groupWidget);
     m_groupWidgets.append(groupWidget);
     connect(groupWidget, &WConfigGroupWidget::clicked, this,
             [this](WConfigItemWidget *w) { selectItemWidget(w); });
-    connect(groupWidget, &WConfigGroupWidget::valueChanged, this,
-            &WConfigWidget::updateRestartPrompt);
+    // No valueChanged -> updateRestartPrompt() here: every member is wired through
+    // hookMember() to onTemporaryValueChanged(), which updates the restart state
+    // incrementally for the edited item only.
+}
+
+// Wire a group member: item adjuster and temporary-change notification.
+void WConfigWidget::hookMember(WConfigItemWidget *w, const QString &key) {
+    if (!w)
+        return;
+    applyItemAdjuster(w, key);
+    // A group's valueChanged() carries no item, so the notification is wired up per
+    // member, where the item is known.
+    WConfigDataBase *data = w->configData();
+    if (data) {
+        connect(w, &WConfigItemWidget::valueChanged, this,
+                [this, data]() { onTemporaryValueChanged(data); });
+    }
 }
 
 // Create and place a config item widget and wire its signals.
@@ -376,8 +387,8 @@ void WConfigWidget::makeItemWidget(WConfigViewer *viewer, WConfigDataBase *data)
     m_itemWidgets.append(itemWidget);
     connect(itemWidget, &WConfigItemWidget::clicked, this,
             [this](WConfigItemWidget *w) { selectItemWidget(w); });
-    connect(itemWidget, &WConfigItemWidget::valueChanged, this,
-            &WConfigWidget::updateRestartPrompt);
+    // The restart prompt is updated incrementally for the edited item (inside
+    // onTemporaryValueChanged) instead of rescanning the whole tree on every edit.
     connect(itemWidget, &WConfigItemWidget::valueChanged, this,
             [this, data]() { onTemporaryValueChanged(data); });
     applyItemAdjuster(itemWidget, data->key());
@@ -388,19 +399,30 @@ void WConfigWidget::setTemporaryChangeCallback(WConfigTemporaryChange callback) 
 }
 
 void WConfigWidget::onTemporaryValueChanged(WConfigDataBase *data) {
-    // Every rule is checked, not only the ones pointing at @p data: an item reads
-    // the value it follows from the data tree, so any edit can be its trigger.
-    refreshItemVisibility();
+    // Only the rules that follow @p data need re-evaluating: an item reads the value
+    // it follows from the data tree, so the edited item is the only possible trigger.
+    refreshItemVisibility(data);
+    refreshRestartState(data);
     if (m_temporaryChangeCallback)
         m_temporaryChangeCallback(data);
 }
 
-void WConfigWidget::refreshItemVisibility() {
-    for (WConfigItemWidget *w : m_itemWidgets)
-        w->updateVisibility();
-    for (WConfigGroupWidget *g : m_groupWidgets) {
-        for (WConfigItemWidget *w : g->memberWidgets())
+void WConfigWidget::refreshItemVisibility(WConfigDataBase *data) {
+    if (!data)
+        return;
+    // Only the widgets whose visibleWhen() rule follows @p data need re-evaluating.
+    // The widgets are iterated live (group members included) rather than kept in a
+    // pointer map, so a group rebuild that recreates its members can never leave a
+    // dangling entry behind.
+    for (WConfigItemWidget *w : std::as_const(m_itemWidgets)) {
+        if (w && w->visibilitySource() == data)
             w->updateVisibility();
+    }
+    for (WConfigGroupWidget *g : std::as_const(m_groupWidgets)) {
+        for (WConfigItemWidget *w : g->memberWidgets()) {
+            if (w && w->visibilitySource() == data)
+                w->updateVisibility();
+        }
     }
 }
 
@@ -476,6 +498,9 @@ void WConfigWidget::displayConfig(WConfigViewer *viewer) {
     for (WConfigDataBase *data : viewer->allConfigData()) {
         if (groupedKeys.contains(data->key()))
             continue;
+        // Display filter (UI only): skip items this directory does not render.
+        if (!viewer->isDisplayAllowed(data->key()))
+            continue;
         makeItemWidget(viewer, data);
     }
     // Only box layouts support addStretch (pushes content to the top/left); grid/form do not.
@@ -503,12 +528,34 @@ void WConfigWidget::setupAcceptPolicyButtons(WConfigViewer *viewer) {
 }
 
 void WConfigWidget::updateRestartPrompt() {
-    bool anyRestartRequiredModified = false;
+    m_restartModified.clear();
     forEachConfigData([&](WConfigDataBase *data) {
         if (data->hasProperty(Property::RestartRequired) && data->modified())
-            anyRestartRequiredModified = true;
+            m_restartModified.insert(data);
     });
+    syncRestartLabel();
+}
 
+void WConfigWidget::refreshRestartState(WConfigDataBase *data) {
+    if (!data) {
+        updateRestartPrompt();
+        return;
+    }
+    // Re-evaluate only @p data and its children (Object internals included) instead
+    // of walking the whole tree; the rest of m_restartModified is still valid.
+    auto consider = [this](WConfigDataBase *d) {
+        if (d->hasProperty(Property::RestartRequired) && d->modified())
+            m_restartModified.insert(d);
+        else
+            m_restartModified.remove(d);
+    };
+    consider(data);
+    data->forEachChild(consider);
+    syncRestartLabel();
+}
+
+void WConfigWidget::syncRestartLabel() {
+    const bool anyRestartRequiredModified = !m_restartModified.isEmpty();
     m_restartLabel->setVisible(anyRestartRequiredModified);
     if (anyRestartRequiredModified)
         m_restartLabel->setText(
@@ -527,8 +574,9 @@ void WConfigWidget::onSaveClicked() {
             return;
         }
     }
-    // Saving must happen while unlocked: release the lock temporarily, then re-acquire.
-    releaseLock();
+    // Save without touching any viewer lock: the widget must not hold a lock on the
+    // (possibly shared) configuration root, or other settings pages sharing the same
+    // document would be unable to save their modified items.
     if (m_config->save()) {
         updateRestartPrompt();
         emit accepted();
@@ -542,7 +590,6 @@ void WConfigWidget::onSaveClicked() {
             QMessageBox::warning(this, tr("Save Failed"), tr("Unknown save error."));
         }
     }
-    acquireLock();
     setEnabled(true);
 }
 
@@ -551,7 +598,7 @@ void WConfigWidget::onCancelClicked() {
     refreshCurrentPage();
     updateRestartPrompt();
     emit rejected();
-    close();
+    //close();
 }
 
 void WConfigWidget::onAddItemClicked() {
@@ -738,11 +785,35 @@ void WConfigWidget::refreshDisplay() {
 }
 
 void WConfigWidget::onConfigChanged(we::config::WConfigDataBase *data) {
-    if (!data)
+    if (!data) {
+        // A null data means the whole tree was reloaded (load()/setDisplayFilter());
+        // rebuild the current page from scratch.
+        refreshCurrentPage();
         return;
+    }
     if (WConfigItemWidget *w = findItemWidget(data))
         w->refresh();
-    updateRestartPrompt();
+    refreshRestartState(data);
+}
+
+void WConfigWidget::onStructureChanged(we::config::StructureChange change,
+                                       const QString &path) {
+    Q_UNUSED(change);
+    if (!m_currentViewer) {
+        updateRestartPrompt();
+        return;
+    }
+    const QString viewerPath = m_currentViewer->fullPath();
+    // Affects the current page when the changed node is the page itself, sits below
+    // it, or is one of its ancestors (e.g. an intermediate directory was removed).
+    const bool affects = path.isEmpty() || viewerPath.isEmpty() ||
+                         path == viewerPath ||
+                         path.startsWith(viewerPath + "/") ||
+                         viewerPath.startsWith(path + "/");
+    if (affects)
+        refreshCurrentPage();
+    else
+        updateRestartPrompt();
 }
 
 void WConfigWidget::addConfigGroup(WConfigGroupSpec spec) {

@@ -1,4 +1,7 @@
 /**
+ * @file WConfigCustomType.h
+ * @brief Registry of custom configuration types and their editor factories.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -52,7 +55,9 @@ struct WE_EXPORT WConfigCustomType {
     QVariant defaultValue;                                  // default UI value
     std::function<bool(const QVariant &, const QVariant &)> equal = nullptr; // defaults to QVariant==
     std::function<QString(const QVariant &)> displayString = nullptr;        // optional
-    bool requireRestart = false;
+    // Display-only editors (e.g. "label") set this: the item is rendered without
+    // the reset-to-default and undo buttons, since there is nothing to edit.
+    bool suppressEditButtons = false;
     // Creates the editor widget and returns its WCustomEditorInterface* through "out" (may be the same object).
     std::function<QWidget *(QWidget *parent, WCustomEditorInterface **out)> editorFactory;
 };

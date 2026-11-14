@@ -79,6 +79,39 @@ public:
     /// Directory containing the plugin's file, or an empty string.
     QString getModuleFolder(WPlugin *plugin) const;
 
+    /**
+     * @brief Unified storage root shared by every plugin: `<module>/data/`.
+     *
+     * Sits next to the `packages/` folder of the WidgetExplorer installation.
+     */
+    QString getDataFolder() const;
+
+    /**
+     * @brief Storage root of one plugin: `<module>/data/<localUuid>/`.
+     *
+     * The layout of that folder is:
+     *   - `config.json` plugin configuration
+     *   - `data/`       the plugin library; inside it the standard folders
+     *                   `config/`, `data/`, `logs/`, `temp/`, `resource/`
+     *
+     * @p localUuid is the plugin's instance id (WPlugin::localUuid) or any
+     * caller-chosen identifier; the folder is not created by this call.
+     */
+    QString getDataFolder(const QUuid &localUuid) const;
+
+    /// Same as the QUuid overload, for a caller-chosen custom id.
+    QString getDataFolder(const QString &localUuid) const;
+
+    /// Creates the storage root, its `data/` library and the standard folders
+    /// inside that library if needed; returns the storage root path.
+    QString ensureDataFolder(const QUuid &localUuid) const;
+
+    /// Same for a caller-chosen custom id.
+    QString ensureDataFolder(const QString &customId) const;
+
+    /// Storage root of @p plugin (see getDataFolder(QUuid)); empty for null.
+    QString getDataFolder(WPlugin *plugin) const;
+
     /// Directory part of @p path, including the trailing '/'; empty if it has no '/'.
     QString splitPath(const QString &path) const;
 

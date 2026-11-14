@@ -73,6 +73,12 @@ bool WPluginConfigManager::loadFromFile(const QString &rootJsonPath) {
     const QJsonObject plugins = pluginsVal.toObject();
     const QString baseDir = QFileInfo(rootJsonPath_).absolutePath();
 
+    // The root descriptor may itself be a package that owns a storage root.
+    rootNode_->packageName = rootObj.value(Package::Name).toString();
+    rootNode_->dataPath = rootObj.value(Package::DataPath).toString();
+    if (!rootNode_->dataPath.isEmpty())
+        rootNode_->dataDir = resolvePath(baseDir, rootNode_->dataPath);
+
     for (const QString &key : plugins.keys()) {
         const QJsonObject val = plugins.value(key).toObject();
         const QString path = val.value(Plugins::PluginConfigPath).toString();
@@ -100,6 +106,17 @@ void WPluginConfigManager::buildNodeRecursive(const QString &key,
 
     bool ok = false;
     const QJsonObject childObj = readJsonFromFile(node->absolutePath, &ok);
+    if (ok) {
+        // A descriptor may declare itself a package and own a storage root,
+        // resolved against the directory the descriptor itself lives in.
+        node->packageName = childObj.value(Package::Name).toString();
+        node->dataPath = childObj.value(Package::DataPath).toString();
+        if (!node->dataPath.isEmpty()) {
+            const QString descriptorDir =
+                QFileInfo(node->absolutePath).absolutePath();
+            node->dataDir = resolvePath(descriptorDir, node->dataPath);
+        }
+    }
     if (ok && childObj.value(Plugins::Plugins).isObject()) {
         node->isContainer = true;
         const QJsonObject childPlugins =
@@ -233,6 +250,62 @@ bool WPluginConfigManager::setNodePath(WPluginTreeNode *node,
     if (!writeJsonToFile(parentJsonPath, parentObj))
         return false;
     return refresh();
+}
+
+QString WPluginConfigManager::effectiveDataDir(WPluginTreeNode *node) const {
+    return node ? node->effectiveDataDir() : QString();
+}
+
+bool WPluginConfigManager::ensurePackageStorage(const QString &dataDir) const {
+    if (dataDir.isEmpty())
+        return false;
+    QDir dir(dataDir);
+    if (!dir.exists() && !dir.mkpath(QStringLiteral(".")))
+        return false;
+    // The storage root holds config.json plus the "data/" library; the
+    // standard folders live inside the library.
+    QDir library(dir.filePath(Package::DirData));
+    if (!library.exists() && !library.mkpath(QStringLiteral(".")))
+        return false;
+    for (const auto *sub : {Package::DirConfig, Package::DirData,
+                            Package::DirLogs, Package::DirTemp,
+                            Package::DirResource}) {
+        if (!library.exists(QString::fromLatin1(sub)) &&
+            !library.mkpath(QString::fromLatin1(sub)))
+            return false;
+    }
+    return true;
+}
+
+bool WPluginConfigManager::setNodeField(WPluginTreeNode *node,
+                                        const QString &key,
+                                        const QVariant &value) {
+    if (!node || node == rootNode_ || key.isEmpty())
+        return false;
+
+    bool ok = false;
+    QJsonObject obj = readJsonFromFile(node->absolutePath, &ok);
+    if (!ok)
+        return false;
+
+    if (!value.isValid() || value.isNull())
+        obj.remove(key);
+    else
+        obj[key] = QJsonValue::fromVariant(value);
+
+    if (!writeJsonToFile(node->absolutePath, obj))
+        return false;
+    return refresh();
+}
+
+bool WPluginConfigManager::setPackageName(WPluginTreeNode *node,
+                                          const QString &name) {
+    return setNodeField(node, Package::Name, name);
+}
+
+bool WPluginConfigManager::setDataPath(WPluginTreeNode *node,
+                                       const QString &path) {
+    return setNodeField(node, Package::DataPath, path);
 }
 
 QString WPluginConfigManager::readFileContent(WPluginTreeNode *node) const {

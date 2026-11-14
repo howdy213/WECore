@@ -37,7 +37,6 @@ namespace we {
 class WPathPrivate
 {
 public:
-    QString moduleName;   ///< Reserved; currently unused.
     WEBase *we = nullptr; ///< Application base used for plugin lookups; may be null.
 };
 
@@ -103,6 +102,56 @@ QString WPath::getModulePath(WPlugin *plugin) const
 QString WPath::getModuleFolder(WPlugin *plugin) const
 {
     return splitPath(getModulePath(plugin));
+}
+
+// Unified plugin storage: <module folder>/data/<local uuid>/
+QString WPath::getDataFolder() const
+{
+    return getModuleFolder() + QStringLiteral("data/");
+}
+
+QString WPath::getDataFolder(const QString &localUuid) const
+{
+    const QString id = localUuid.trimmed();
+    if (id.isEmpty())
+        return {};
+    return getDataFolder() + id + QLatin1Char('/');
+}
+
+QString WPath::getDataFolder(const QUuid &localUuid) const
+{
+    if (localUuid.isNull())
+        return {};
+    return getDataFolder(localUuid.toString(QUuid::WithoutBraces));
+}
+
+QString WPath::ensureDataFolder(const QString &customId) const
+{
+    const QString path = getDataFolder(customId);
+    if (path.isEmpty())
+        return {};
+    QDir().mkpath(path);
+
+    // Storage root holds config.json plus the library folder "data"; the
+    // standard sub-folders live inside the library.
+    QDir library(QDir(path).filePath(Package::DirData));
+    library.mkpath(QStringLiteral("."));
+    for (const auto *sub : {Package::DirConfig, Package::DirData, Package::DirLogs,
+                            Package::DirTemp, Package::DirResource})
+        library.mkpath(QString::fromLatin1(sub));
+    return path;
+}
+
+QString WPath::ensureDataFolder(const QUuid &localUuid) const
+{
+    return ensureDataFolder(localUuid.toString(QUuid::WithoutBraces));
+}
+
+QString WPath::getDataFolder(WPlugin *plugin) const
+{
+    if (!plugin)
+        return {};
+    return getDataFolder(plugin->localUuid());
 }
 
 // Path manipulation helpers

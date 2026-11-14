@@ -1,4 +1,7 @@
 /**
+ * @file WConfigCustomType.cpp
+ * @brief Implementation of the custom type registry.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

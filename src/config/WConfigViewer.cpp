@@ -1,4 +1,7 @@
 /**
+ * @file WConfigViewer.cpp
+ * @brief Implementation of WConfigViewer.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -84,16 +87,12 @@ WConfigViewer *WConfigViewer::findChildViewer(const QString &path) {
         return nullptr;
     WConfigViewer *current = this;
     for (const QString &part : std::as_const(parts)) {
-        bool found = false;
-        for (WConfigViewer *child : std::as_const(current->m_children)) {
-            if (child->name() == part) {
-                current = child;
-                found = true;
-                break;
-            }
-        }
-        if (!found)
+        if (current->indexStale())
+            current->rebuildIndex();
+        WConfigViewer *next = current->m_childIndex.value(part, nullptr);
+        if (!next)
             return nullptr;
+        current = next;
     }
     return current;
 }
@@ -106,22 +105,33 @@ WConfigDataBase *WConfigViewer::findConfigData(const QString &path) {
     WConfigViewer *current = this;
     for (int i = 0; i < parts.size(); ++i) {
         const QString &key = parts[i];
-        if (i == parts.size() - 1) {
-            return current->getConfigData(key);
-        } else {
-            WConfigViewer *child = nullptr;
-            for (WConfigViewer *c : std::as_const(current->m_children)) {
-                if (c->name() == key) {
-                    child = c;
-                    break;
-                }
-            }
-            if (!child)
-                return nullptr;
-            current = child;
-        }
+        if (current->indexStale())
+            current->rebuildIndex();
+        if (i == parts.size() - 1)
+            return current->m_itemIndex.value(key, nullptr);
+        current = current->m_childIndex.value(key, nullptr);
+        if (!current)
+            return nullptr;
     }
     return nullptr;
+}
+
+void WConfigViewer::rebuildIndex() const {
+    m_childIndex.clear();
+    for (WConfigViewer *child : m_children)
+        m_childIndex.insert(child->name(), child);
+    m_itemIndex.clear();
+    for (WConfigDataBase *data : m_configData)
+        m_itemIndex.insert(data->key(), data);
+    m_indexDirty = false;
+}
+
+bool WConfigViewer::indexStale() const {
+    // A size mismatch means the lists were mutated outside the accessors (raw
+    // access through mutableChildren()/mutableConfigData()), so the cache has to
+    // be rebuilt; a rename or reparent raises m_indexDirty explicitly.
+    return m_indexDirty || m_childIndex.size() != m_children.size() ||
+           m_itemIndex.size() != m_configData.size();
 }
 
 bool WConfigViewer::addChild(WConfigViewer *child, bool force) {
@@ -141,6 +151,7 @@ bool WConfigViewer::addChild(WConfigViewer *child, bool force) {
         return false;
     }
     m_children.append(child);
+    m_indexDirty = true; // a same-sized add+remove would otherwise keep a stale index
     return true;
 }
 
@@ -153,6 +164,7 @@ bool WConfigViewer::removeChild(WConfigViewer* child, bool force) {
     }
     m_children.removeOne(child);
     delete child;
+    m_indexDirty = true;
     return true;
 }
 
@@ -174,13 +186,17 @@ bool WConfigViewer::addConfigData(WConfigDataBase *data, bool force) {
     }
     data->setParent(this);
     m_configData.append(data);
+    m_indexDirty = true;
     return true;
 }
 bool WConfigViewer::removeConfigData(WConfigDataBase *data, bool force) {
     if (!data)
         return false;
     if(!force)if(data->isEffectivelyLocked())return false;
-    return m_configData.removeOne(data);
+    const bool removed = m_configData.removeOne(data);
+    if (removed)
+        m_indexDirty = true;
+    return removed;
 }
 
 bool WConfigViewer::clearAll(bool force) {
@@ -189,14 +205,39 @@ bool WConfigViewer::clearAll(bool force) {
     m_children.clear();
     qDeleteAll(m_configData);
     m_configData.clear();
+    m_indexDirty = true;
+    return true;
+}
+
+void WConfigViewer::setDisplayFilter(WConfigFilterMode mode, const QStringList &keys) {
+    m_filterMode = mode;
+    m_filterKeys = keys;
+}
+
+bool WConfigViewer::isDisplayAllowed(const QString &key) const {
+    for (const WConfigViewer *node = this; node; node = node->m_parent) {
+        switch (node->m_filterMode) {
+        case WConfigFilterMode::None:
+            break;
+        case WConfigFilterMode::Whitelist:
+            // An empty key list means "no restriction" (a freshly switched filter).
+            if (!node->m_filterKeys.isEmpty() && !node->m_filterKeys.contains(key))
+                return false;
+            break;
+        case WConfigFilterMode::Blacklist:
+            // A blacklist entry hides the key no matter what a descendant allows.
+            if (node->m_filterKeys.contains(key))
+                return false;
+            break;
+        }
+    }
     return true;
 }
 
 WConfigDataBase *WConfigViewer::getConfigData(const QString &key) const {
-    for (WConfigDataBase *data : m_configData)
-        if (data->key() == key)
-            return data;
-    return nullptr;
+    if (indexStale())
+        rebuildIndex();
+    return m_itemIndex.value(key, nullptr);
 }
 
 WConfigViewer *WConfigViewer::findOrCreateChild(const QString &name) {

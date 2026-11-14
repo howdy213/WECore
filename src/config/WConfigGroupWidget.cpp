@@ -1,4 +1,7 @@
 /**
+ * @file WConfigGroupWidget.cpp
+ * @brief Implementation of WConfigGroupWidget.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -28,6 +31,30 @@
 #include <utility>
 
 namespace we::config {
+
+namespace {
+// QLayout::indexOf() only checks top-level items and does not recurse into nested
+// layouts, while custom layoutBuilders often place members inside nested layouts.
+// This recursively checks whether a member is already owned by the whole layout
+// tree, so it is not misjudged as "unowned" and re-added to the top-level layout
+// (which would drag buttons out of nested layouts and scramble the arrangement).
+bool layoutTreeContains(QLayout *layout, QWidget *widget) {
+    if (!layout)
+        return false;
+    for (int i = 0; i < layout->count(); ++i) {
+        QLayoutItem *child = layout->itemAt(i);
+        if (!child)
+            continue;
+        if (child->widget() == widget)
+            return true;
+        if (QLayout *sub = child->layout()) {
+            if (layoutTreeContains(sub, widget))
+                return true;
+        }
+    }
+    return false;
+}
+} // namespace
 
 WConfigGroupWidget::WConfigGroupWidget(WConfigViewer *viewer,
                                        WConfigGroupSpec *spec, QWidget *parent)
@@ -100,6 +127,9 @@ void WConfigGroupWidget::rebuildRows() {
     for (const auto &member : m_spec->members) {
         const QString &key = member.first;
         if (!m_visible.value(key, true))
+            continue;
+        // Display filter (UI only): skip members this directory does not render.
+        if (m_viewer && !m_viewer->isDisplayAllowed(key))
             continue;
         WConfigDataBase *data = m_viewer ? m_viewer->getConfigData(key) : nullptr;
         if (!data)
@@ -175,7 +205,7 @@ void WConfigGroupWidget::rebuildRows() {
 
     // 3) Append members the builder did not adopt, so none is lost.
     for (WConfigItemWidget *item : std::as_const(created)) {
-        if (m_layout->indexOf(item) < 0)
+        if (!layoutTreeContains(m_layout, item))
             m_layout->addWidget(item);
         item->show();
     }
@@ -204,7 +234,16 @@ void WConfigGroupWidget::setItemMode(const QString &key,
 
 void WConfigGroupWidget::setItemVisible(const QString &key, bool on) {
     m_visible.insert(key, on);
-    rebuildRows();
+    if (WConfigItemWidget *w = m_members.value(key, nullptr)) {
+        // The widget already exists: toggle its visibility instead of rebuilding the
+        // whole group (and recreating every member widget).
+        w->setVisible(on);
+        return;
+    }
+    // No widget for this key yet: a member being shown for the first time has to be
+    // created through a rebuild.
+    if (on)
+        rebuildRows();
 }
 
 void WConfigGroupWidget::setGroupDescription(const QString &desc) {

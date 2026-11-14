@@ -37,6 +37,8 @@ enum class PluginState {
     Loaded,    ///< Backend loaded and initialised.
     Unloading, ///< An unload is in progress.
     Error,     ///< The last load/unload attempt failed.
+    Crashed,   ///< The previous run died while loading this plugin, or every
+               ///< automatic recovery attempt failed.
     Disabled   ///< Plugin disabled by the user or configuration.
 };
 

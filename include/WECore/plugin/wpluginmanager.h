@@ -27,10 +27,12 @@
 #include <QUuid>
 #include <QVariant>
 #include <QVector>
+#include <QSet>
 #include <functional>
 
 #include "WECore/def/wedef.h"
 #include "WECore/plugin/wpluginmessage.h"
+#include "WECore/plugin/wpluginstatemachine.h"
 
 namespace we {
 
@@ -96,6 +98,15 @@ public:
     bool unloadPlugin(WPlugin *plugin);
 
     /**
+     * @brief Unregisters a plugin after unloading it (used by hot-plug rescan).
+     * @return true if the plugin was registered and is now removed.
+     *
+     * The WWidgetManager registration is dropped as well. The WPlugin object
+     * itself is not deleted; ownership stays with its creator.
+     */
+    bool removePlugin(WPlugin *plugin);
+
+    /**
      * @brief Unloads a plugin without removing it from the registry.
      * @return true if the plugin was unloaded.
      */
@@ -131,6 +142,87 @@ public:
     /// UUIDs of all registered plugins.
     QVector<QUuid> allPluginsId() const;
 
+    /**
+     * @brief Dependency UUIDs (or legacy names) of @p plugin that are not
+     *        currently registered, or whose registered plugin is disabled.
+     * @return An empty list when every dependency is satisfied.
+     */
+    QStringList missingDependencies(WPlugin *plugin) const;
+
+    /**
+     * @brief Registered plugins ordered so that every dependency precedes the
+     *        plugins that require it (Kahn topological sort).
+     * @return Plugin UUIDs in load order. Cyclic nodes are appended last.
+     */
+    QVector<QUuid> topologicalOrder() const;
+
+    /**
+     * @brief UUIDs of registered plugins that sit on a dependency cycle.
+     * @return The cyclic plugin UUIDs; empty when the graph is acyclic.
+     *
+     * A cyclic plugin can never be loaded in dependency order, so loadPlugin()
+     * rejects it with an explicit error instead of loading an arbitrary order.
+     */
+    QSet<QUuid> dependencyCycles() const;
+
+    /**
+     * @brief Enables or disables a plugin, persisting the "Enabled" metadata.
+     * @return true on success; false for an unregistered plugin.
+     *
+     * Disabling an already-loaded plugin unloads it; enabling does not load it.
+     */
+    bool setPluginEnabled(WPlugin *plugin, bool enabled);
+
+    /// true when @p plugin is enabled and not temporarily disabled.
+    bool isPluginEnabled(const WPlugin *plugin) const;
+
+    /**
+     * @brief Flags plugins whose previous run died while loading them.
+     * @return Instance UUIDs of the plugins detected as crashed.
+     *
+     * Relies on the persisted "LoadGuard": a guard still set means the process
+     * loading that plugin never finished. Each detection increments
+     * "CrashCount", records "LastCrash" and moves the plugin to
+     * PluginState::Crashed. Call once at start-up, before loading plugins.
+     */
+    QVector<QUuid> detectCrashes();
+
+    /**
+     * @brief Temporarily disables a plugin (persisted "TempDisabled").
+     * @return true on success; false for an unregistered plugin.
+     *
+     * A temporarily disabled plugin is not loaded (isPluginEnabled() is false)
+     * but keeps the user's "Enabled" switch, so it can be re-enabled later by
+     * clearing the flag.
+     */
+    bool setPluginTempDisabled(WPlugin *plugin, bool disabled);
+
+    /// Instance UUIDs of the plugins currently in the Crashed state.
+    QVector<QUuid> crashedPlugins() const;
+
+    /**
+     * @brief Elects the single active main widget among enabled "MainWidget"
+     *        plugins.
+     * @param preferred UUID (local or fixed) to prefer when several candidates
+     *                  exist. Pass a null UUID to auto-elect the sole candidate.
+     * @return The elected plugin's local UUID; a null UUID when the choice is
+     *         ambiguous and no valid @p preferred was given.
+     *
+     * Exactly one candidate (or @p preferred) has its "ActiveMainWidget"
+     * metadata set to true; every other candidate is cleared.
+     */
+    QUuid electMainWidget(const QUuid &preferred = QUuid());
+
+signals:
+    /// Emitted whenever a plugin enters a new lifecycle state.
+    void pluginStateChanged(const QUuid &id, we::PluginState state);
+
+    /// Emitted when plugins or their enablement metadata change.
+    void pluginListChanged();
+
+    /// Emitted for every plugin detected as crashed, with its crash count.
+    void pluginCrashed(const QUuid &id, int crashCount);
+
 public slots:
     /**
      * @brief Delivers @p msg to the plugin named WMessage::dest.
@@ -141,6 +233,13 @@ public slots:
 private:
     QString makeUniquePluginName(const QString &baseName,
                                  const QUuid &excludeId) const;
+
+    /// Resolves a dependency reference (fixed UUID, instance UUID, or name).
+    WPlugin *findDependency(const QString &ref) const;
+
+    /// Shared Kahn's-algorithm core for topologicalOrder()/dependencyCycles().
+    /// When @p cyclic is non-null it receives the ids that could not be ordered.
+    QVector<QUuid> dependencyOrder(QSet<QUuid> *cyclic) const;
 
 private:
     QScopedPointer<WPluginManagerPrivate> d_ptr;

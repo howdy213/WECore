@@ -1,4 +1,7 @@
 /**
+ * @file WConfigLayout.h
+ * @brief Shared spacing constants for the configuration UI.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

@@ -77,6 +77,18 @@ public:
     /// Registers @p widget under @p id, owned by @p plugin; returns @c false if the widget is already registered or @p id is taken.
     bool addWidget(QUuid id, QObject *widget, WPluginInterface *plugin);
 
+    /**
+     * @brief Unregisters the widget registered under @p id.
+     * @return true if a widget was found and removed.
+     *
+     * Drops every event-bus subscription of that widget. The QObject itself is
+     * not deleted; ownership stays with its creator.
+     */
+    bool removeWidget(QUuid id);
+
+    /// Unregisters @p widget (see removeWidget(QUuid)). @return true if removed.
+    bool removeWidget(QObject *widget);
+
     /// Widget registered under @p id, or @c nullptr.
     QObject *getWidget(QUuid id);
 

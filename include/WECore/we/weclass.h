@@ -23,6 +23,10 @@
 #define WECLASS_H
 #include "WECore/def/wedef.h"
 
+namespace we::config {
+class WConfig;
+}
+
 namespace we {
 class WEClassPrivate;
 /**
@@ -37,9 +41,13 @@ class WE_EXPORT WEClass {
 public:
     explicit WEClass(WEBase *base = nullptr);
     virtual ~WEClass();
-    virtual WMetaDocument *configManager();
+    virtual we::config::WConfig *configManager();
     virtual WPath *pathManager();
     virtual WPluginManager *pluginManager();
+    virtual WPluginLoader *pluginLoader();
+    virtual WInstanceGuard *instanceGuard();
+    virtual WUrlScheme *urlScheme();
+    virtual WLocalServer *localServer();
     virtual WWidgetManager *widgetManager();
     virtual WServiceRegistry *serviceRegistry();
 

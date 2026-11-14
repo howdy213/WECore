@@ -44,6 +44,8 @@ QString WPluginStateMachine::stateToString(PluginState state) {
         return tr("Unloading");
     case PluginState::Error:
         return tr("Error");
+    case PluginState::Crashed:
+        return tr("Crashed");
     case PluginState::Disabled:
         return tr("Disabled");
     default:
@@ -58,6 +60,7 @@ PluginState WPluginStateMachine::stringToState(const QString &stateStr) {
     if (lowerState == "loaded") return PluginState::Loaded;
     if (lowerState == "unloading") return PluginState::Unloading;
     if (lowerState == "error") return PluginState::Error;
+    if (lowerState == "crashed") return PluginState::Crashed;
     if (lowerState == "disabled") return PluginState::Disabled;
     return PluginState::Unloaded;
 }
@@ -85,22 +88,36 @@ bool WPluginStateMachine::transitionTo(PluginState newState) {
     switch (m_currentState) {
     case PluginState::Unloaded:
         validTransition = (newState == PluginState::Loading ||
-                           newState == PluginState::Disabled);
+                           newState == PluginState::Disabled ||
+                           newState == PluginState::Error ||
+                           newState == PluginState::Crashed);
         break;
     case PluginState::Loading:
+        // Unloaded is allowed here only for rollback of a failed load.
         validTransition = (newState == PluginState::Loaded ||
+                           newState == PluginState::Unloaded ||
                            newState == PluginState::Error);
         break;
     case PluginState::Loaded:
         validTransition = (newState == PluginState::Unloading ||
-                           newState == PluginState::Error);
+                           newState == PluginState::Error ||
+                           newState == PluginState::Disabled);
         break;
     case PluginState::Unloading:
-        validTransition = (newState == PluginState::Unloaded);
+        validTransition = (newState == PluginState::Unloaded ||
+                           newState == PluginState::Disabled);
         break;
     case PluginState::Error:
         validTransition = (newState == PluginState::Unloaded ||
-                           newState == PluginState::Loading);
+                           newState == PluginState::Loading ||
+                           newState == PluginState::Crashed ||
+                           newState == PluginState::Disabled);
+        break;
+    case PluginState::Crashed:
+        // A crashed plugin may be retried (Loading) or parked by the user.
+        validTransition = (newState == PluginState::Loading ||
+                           newState == PluginState::Unloaded ||
+                           newState == PluginState::Disabled);
         break;
     case PluginState::Disabled:
         validTransition = (newState == PluginState::Loading ||

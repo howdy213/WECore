@@ -1,4 +1,7 @@
 /**
+ * @file WConfigCustomBuiltins.h
+ * @brief Built-in custom editors: path browser and color picker.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -22,6 +25,7 @@
 
 #include "WECore/def/wedef.h"
 #include "WConfigCustomType.h"
+#include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QWidget>
@@ -73,8 +77,27 @@ private:
     QPushButton *m_swatch = nullptr;
 };
 
-// Registers the built-in custom types (such as "path" and "color"). Called on
-// first use of the registry instance().
+// Display-only editor: renders the item value as plain read-only text. It emits
+// no valueEdited (nothing can be typed), and the item widget omits the reset and
+// undo buttons for it (see WConfigCustomType::suppressEditButtons).
+class WE_EXPORT WConfigLabelEditor : public QWidget, public WCustomEditorInterface {
+    Q_OBJECT
+public:
+    explicit WConfigLabelEditor(QWidget *parent = nullptr);
+
+    QVariant editValue() const override;           // Returns the displayed text
+    void setEditValue(const QVariant &v) override; // Sets the displayed text
+
+signals:
+    // Declared only to satisfy the editor contract; never emitted.
+    void valueEdited();
+
+private:
+    QLabel *m_label = nullptr;
+};
+
+// Registers the built-in custom types (such as "path", "color" and "label").
+// Called on first use of the registry instance().
 WE_EXPORT void registerBuiltinCustomTypes();
 
 } // namespace we::config

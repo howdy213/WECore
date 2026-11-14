@@ -1,4 +1,7 @@
 /**
+ * @file WConfigEditorBool.cpp
+ * @brief Implementation of WConfigEditorBool.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

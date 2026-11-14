@@ -65,7 +65,7 @@ bool WMetaDocument::load(const QString &source, bool isPath)
 
     const QJsonObject obj = doc.object();
     for (auto it = obj.begin(); it != obj.end(); ++it) {
-        set(it.key(), it.value().toVariant());
+        setValue(it.key(), it.value().toVariant());
     }
     return true;
 }

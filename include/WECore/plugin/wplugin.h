@@ -25,6 +25,7 @@
 #define WPLUGIN_H
 
 #include <QCoreApplication>
+#include <QDir>
 #include <QScopedPointer>
 #include <QString>
 #include <QStringList>
@@ -138,15 +139,68 @@ public:
     bool mainWidget() const;
     void setMainWidget(bool mainWidget);
 
+    /// Whether the framework elected this plugin as the single main widget.
+    bool isActiveMainWidget() const;
+    void setActiveMainWidget(bool active);
+
+    /// Whether the plugin is enabled by the user (default true).
+    bool enabled() const;
+    void setEnabled(bool enabled);
+
+    /// Persisted load guard: true while the backend is being loaded and
+    /// initialised. A value still set at the next start-up means the previous
+    /// run died while loading this plugin (see WPluginManager::detectCrashes).
+    bool loadGuard() const;
+    void setLoadGuard(bool guard);
+
+    /// Consecutive crashes detected across runs.
+    int crashCount() const;
+    void setCrashCount(int count);
+
+    /// Timestamp of the last detected crash (empty when none).
+    QString lastCrash() const;
+    void setLastCrash(const QString &time);
+
+    /// Whether the plugin was disabled automatically after repeated crashes.
+    bool tempDisabled() const;
+    void setTempDisabled(bool disabled);
+
+    /// Flushes the metadata document to the plugin's configuration file, so
+    /// that crash bookkeeping survives an abnormal termination.
+    bool persistMetaData();
+
     bool autorun() const;
     void setAutorun(bool autorun);
 
     bool admin() const;
     void setAdmin(bool admin);
 
-    /// Plugin dependencies, identified by UUID or name.
+    /// Plugin dependencies, identified by UUID (falling back to legacy names).
     QStringList depends() const;
     void setDepends(const QStringList &depends);
+
+    /// Dependency UUIDs declared in the plugin's embedded metadata.
+    QStringList dependencies() const;
+    void setDependencies(const QStringList &dependencies);
+
+    /// Optional dependency UUIDs: loaded in dependency order when present, but a
+    /// missing one never blocks loading.
+    QStringList optionalDependencies() const;
+    void setOptionalDependencies(const QStringList &dependencies);
+
+    /// Human readable reason of the last load/init failure ("" when none).
+    QString lastError() const;
+    void setLastError(const QString &error);
+
+    /**
+     * @brief Reads the plugin's embedded Qt metadata without loading it.
+     *
+     * Merges the keys of the embedded metadata document (Uuid, Dependencies,
+     * Name, Version, Author, ...) into this plugin so that dependencies can be
+     * resolved before the backend is loaded. Does nothing for non-DLL plugins
+     * or when the file cannot be read.
+     */
+    bool readEmbeddedMetadata();
 
     /// Search paths used to resolve dependencies.
     QStringList dependsPath() const;
@@ -160,14 +214,55 @@ public:
     QUuid uuid() const;
     void setUuid(const QUuid &uuid);
 
+    /// Path of the descriptor the plugin was discovered from. That file belongs
+    /// to the plugin installation and is never written by the framework.
     QString configPath() const;
     void setConfigPath(const QString &configPath);
+
+    /**
+     * @brief Writable configuration of this instance: `<data root>/config.json`.
+     *
+     * `<data root>` is `<module>/data/<localUuid>/`; the file also owns the
+     * plugin's `data/` sub-directory. Empty while no instance UUID is assigned.
+     */
+    QString instanceConfigPath() const;
+
+    /// Merges the persisted instance configuration (instanceConfigPath()) into
+    /// the metadata. Location-derived keys (Path/ConfigPath/DataPath/File) from
+    /// the descriptor of the current installation win. False if no file exists.
+    bool loadInstanceConfig();
+
+    /// Absolute storage root of the package this plugin belongs to. Empty when
+    /// the enclosing descriptor tree declares no DataPath. Resolved by the
+    /// scanner from the plugin tree, so it needs no file-system lookup here.
+    QString packageDataDir() const;
+    void setPackageDataDir(const QString &dataDir);
+
+    /// Storage layout: `<module>/data/<localUuid>/config.json` plus the
+    /// library folder `<module>/data/<localUuid>/data/`, which is the directory
+    /// handed to the plugin when it accesses its library.
+    /// All folders below are relative to that library and may not exist yet:
+    ///   - libraryDir():  `<root>/data/` (the library root)
+    ///   - configDir():   `<library>/config/` (plugin configuration files)
+    ///   - dataDir():     `<library>/data/` (plugin business data)
+    ///   - logsDir():     `<library>/logs/`
+    ///   - tempDir():     `<library>/temp/`
+    ///   - resourceDir(): `<library>/resource/`
+    QDir libraryDir() const;
+    QDir dataDir() const;
+    QDir configDir() const;
+    QDir logsDir() const;
+    QDir tempDir() const;
+    QDir resourceDir() const;
 
     Q_DECLARE_TR_FUNCTIONS(WPlugin)
 
 private:
     bool loadDll(const QString &dllPath);
     bool loadExe(const QString &exePath);
+    /// Releases backend resources created by a failed load attempt and resets the
+    /// backend flags, so a retry starts from a clean TYPE_NONE state.
+    void rollbackBackend();
 
     QScopedPointer<WPluginPrivate> d_ptr;
     Q_DECLARE_PRIVATE(WPlugin)

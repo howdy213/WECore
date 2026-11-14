@@ -20,8 +20,12 @@
  * limitations under the License.
  */
 #include "WECore/utils/wpath.h"
-#include "WECore/metadata/wmetadocument.h"
+#include "WECore/config/WConfig.h"
+#include "WECore/plugin/wpluginloader.h"
 #include "WECore/plugin/wpluginmanager.h"
+#include "WECore/system/winstanceguard.h"
+#include "WECore/system/wlocalserver.h"
+#include "WECore/system/wurlscheme.h"
 #include "WECore/we/webase.h"
 #include "WECore/widget/wwidgetmanager.h"
 #include "WECore/service/wserviceregistry.h"
@@ -53,8 +57,8 @@ WEClass::~WEClass() {
 // Each accessor fetches a manager the WEBase stored under a well-known key,
 // cast back to its concrete type (see we::Consts::Public).
 
-WMetaDocument *WEClass::configManager() {
-    return d->base->getWEBaseData()->getData<WMetaDocument *>(Public::Config);
+we::config::WConfig *WEClass::configManager() {
+    return d->base->getWEBaseData()->getData<we::config::WConfig *>(Public::Config);
 }
 
 WPath *WEClass::pathManager() {
@@ -63,6 +67,23 @@ WPath *WEClass::pathManager() {
 
 WPluginManager *WEClass::pluginManager() {
     return d->base->getWEBaseData()->getData<WPluginManager *>(Public::PManager);
+}
+
+WPluginLoader *WEClass::pluginLoader() {
+    return d->base->getWEBaseData()->getData<WPluginLoader *>(Public::PluginLoader);
+}
+
+WInstanceGuard *WEClass::instanceGuard() {
+    return d->base->getWEBaseData()->getData<WInstanceGuard *>(
+        Public::InstanceGuard);
+}
+
+WUrlScheme *WEClass::urlScheme() {
+    return d->base->getWEBaseData()->getData<WUrlScheme *>(Public::UrlScheme);
+}
+
+WLocalServer *WEClass::localServer() {
+    return d->base->getWEBaseData()->getData<WLocalServer *>(Public::LocalServer);
 }
 
 WWidgetManager *WEClass::widgetManager() {

@@ -50,6 +50,9 @@ class WServiceProxyPrivate;
  * and delegates the actual call to WWidgetManager::request(). Results are
  * delivered as a QFuture<QVariant> or through a callback.
  *
+ * Resolution is lazy: when the service is not registered yet, the call waits
+ * for it to appear (bounded by the call timeout) instead of failing at once.
+ *
  * The bus and registry are borrowed: they must outlive the proxy, which
  * does not take ownership of either. The proxy itself is not a QObject.
  */
@@ -66,11 +69,29 @@ public:
      * @brief Calls a service asynchronously.
      *
      * The returned future is fulfilled with the reply, or holds an exception
-     * if the service is unknown, the bus fails, or @p timeoutMs elapses.
+     * if the bus fails or @p timeoutMs elapses. If the service is not
+     * registered yet, the call waits up to @p timeoutMs for it to appear
+     * before reporting an error.
      */
     QFuture<QVariant> call(const QString &serviceName,
                            const QVariant &data = {},
                            int timeoutMs = 5000);
+
+    /**
+     * @brief Returns whether @p serviceName can be resolved right now.
+     *
+     * A query only; it does not wait for the service to register.
+     */
+    bool isAvailable(const QString &serviceName) const;
+
+    /**
+     * @brief Discovers registered services by interface identifier.
+     *
+     * Forwards to WServiceRegistry::discover(); an empty @p ifaceId lists all
+     * services. Returns an empty list when the proxy has no registry.
+     */
+    QList<ServiceInfo>
+    discover(const QString &ifaceId = QString()) const;
 
     /**
      * @brief Calls a service and delivers the outcome to @p callback.

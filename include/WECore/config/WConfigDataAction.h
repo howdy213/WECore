@@ -1,4 +1,7 @@
 /**
+ * @file WConfigDataAction.h
+ * @brief Action configuration item (a button running a callback).
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

@@ -1,4 +1,7 @@
 /**
+ * @file WConfigDataCustom.h
+ * @brief Configuration item whose value is handled by a custom type.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

@@ -1,4 +1,7 @@
 /**
+ * @file WConfigDataBase.cpp
+ * @brief Implementation of WConfigDataBase.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -46,6 +49,11 @@ void WConfigDataBase::setPropertyRuntime(Property prop, bool on) {
         m_info.addProperty(prop);
     else
         m_info.removeProperty(prop);
+    notifyChange();
+}
+
+void WConfigDataBase::setInfoRuntime(const WConfigItemInfo &info) {
+    m_info = info;
     notifyChange();
 }
 

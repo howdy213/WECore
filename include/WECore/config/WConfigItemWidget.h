@@ -1,4 +1,7 @@
 /**
+ * @file WConfigItemWidget.h
+ * @brief Row widget holding one configuration item and its editor.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -63,14 +66,22 @@ public:
     void setShowDescription(bool show);
     // Write displayName + description into the tooltip (for flattened display).
     void setStyleTooltip();
-    // Caller-driven refresh: editor re-reads data, read-only re-applied, undo visibility updated.
+    // Caller-driven refresh: editor re-reads data, then updateState() re-applies the
+    // presentation state.
     void refresh();
+    // Unified presentation state: read-only/disabled (from item properties), undo
+    // button visibility (from the modified state) and rule-based visibility. This is
+    // the single entry point the settings UI calls when a dependency changes.
+    void updateState();
     // Applies the rule set with WConfigItemInfo::visibleWhen(): the item is shown
     // while the item it depends on holds one of the listed temporary values. Does
     // nothing without a rule. WConfigWidget calls this whenever the UI changes a
     // temporary value, because the item that changed is not necessarily the one the
     // rule points at.
     void updateVisibility();
+    // The item whose temporary value decides this item's visibility (visibleWhen),
+    // or nullptr when the item is always shown. Used to build the dependency map.
+    WConfigDataBase *visibilitySource() const { return m_visibilitySource; }
 signals:
     void clicked(we::config::WConfigItemWidget *widget);
     void valueChanged();
@@ -104,6 +115,9 @@ private:
     bool m_ruleShown = true;
     bool m_showTitle = true;
     bool m_showDesc = true;
+    // Display-only custom editors (WConfigCustomType::suppressEditButtons) are
+    // rendered without the reset-to-default and undo buttons.
+    bool m_suppressButtons = false;
 };
 
 } // namespace we::config

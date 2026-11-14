@@ -110,6 +110,30 @@ bool WWidgetManager::addWidget(QUuid id, QObject *widget,
     return true;
 }
 
+bool WWidgetManager::removeWidget(QUuid id) {
+    Q_D(WWidgetManager);
+    for (auto it = d->widgets.begin(); it != d->widgets.end(); ++it) {
+        if (it->id == id) {
+            QObject *widget = it.key();
+            unsubscribeAll(widget);
+            d->widgets.erase(it);
+            return true;
+        }
+    }
+    return false;
+}
+
+bool WWidgetManager::removeWidget(QObject *widget) {
+    Q_D(WWidgetManager);
+    auto it = d->widgets.find(widget);
+    if (it == d->widgets.end())
+        return false;
+
+    unsubscribeAll(widget);
+    d->widgets.erase(it);
+    return true;
+}
+
 QObject *WWidgetManager::getWidget(QUuid id) {
     Q_D(WWidgetManager);
     for (auto it = d->widgets.constBegin(); it != d->widgets.constEnd(); ++it) {
@@ -166,7 +190,10 @@ void WWidgetManager::initWidget() {
     auto pluginMgr = d->we->getWEClass()->pluginManager();
     for (auto it = d->widgets.begin(); it != d->widgets.end(); ++it) {
         QObject *w = it.key();
-        QMetaObject::invokeMethod(w, "initWidget", Qt::DirectConnection);
+        // Only widgets that implement the initWidget slot need initialization;
+        // otherwise invokeMethod logs a "No such method" warning.
+        if (w->metaObject()->indexOfMethod("initWidget()") >= 0)
+            QMetaObject::invokeMethod(w, "initWidget", Qt::DirectConnection);
         if (w->parent() == pluginMgr) {
             // The parent is the plugin manager, so retrieve the real name from the
             // plugin.

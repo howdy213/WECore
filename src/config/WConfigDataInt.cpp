@@ -1,4 +1,7 @@
 /**
+ * @file WConfigDataInt.cpp
+ * @brief Implementation of WConfigDataInt.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

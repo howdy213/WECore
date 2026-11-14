@@ -51,7 +51,10 @@ public:
     /// Scans the whole tree, registering every plugin it reaches.
     void findAllPlugin();
     /// Registers the single plugin described by @p pluginObj.
-    void findSinglePlugin(QDir curPath, QJsonObject pluginObj);
+    /// @p dataDir is the storage root inherited from the enclosing package
+    /// (empty when the descriptor tree declares none).
+    void findSinglePlugin(QDir curPath, QJsonObject pluginObj,
+                          const QString &dataDir = QString());
     void findPluginRecursive(QDir rootPath, QJsonObject object);
     void findPlugin(QDir curPath, QJsonObject object);
 

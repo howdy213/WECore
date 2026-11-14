@@ -1,4 +1,7 @@
 /**
+ * @file WConfigDataDef.h
+ * @brief Definitions shared by configuration data items.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

@@ -1,4 +1,7 @@
 /**
+ * @file WConfigEditorArray.cpp
+ * @brief Implementation of WConfigEditorArray.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

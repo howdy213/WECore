@@ -25,6 +25,8 @@
  */
 
 #include <QDebug>
+#include <QFile>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QLibrary>
 #include <QMetaObject>
@@ -56,6 +58,7 @@ public:
     QPluginLoader *loader = nullptr;  ///< Qt plugin loader (DLL mode).
     WPluginInterface *wif = nullptr;  ///< Interface of the EXE (virtual) backend.
     bool loaded = false;              ///< Whether the backend is loaded.
+    QString lastError;                ///< Reason of the last load/init failure.
     WPluginStateMachine *m_stateMachine = nullptr; ///< Owned lifecycle tracker.
 
     /// Which backend is in use.
@@ -71,7 +74,10 @@ WPlugin::WPlugin(WPluginManager *parent) {
     d_ptr.reset(new WPluginPrivate);
     Q_D(WPlugin);
     d->parent = parent;
-    d->doc.setDefaultValue("default");
+    // Every metadata key that is read through a typed accessor gets an explicit
+    // per-key default: a missing key now resolves to T{} (there is no global
+    // fallback value), so registering the intended value keeps the semantics
+    // clear and prevents "missing" from being mistaken for a meaningful value.
     d->doc.setDefault(Plugin::Author, "");
     d->doc.setDefault(Plugin::Uuid, QUuid::createUuid().toString());
     d->doc.setDefault(Plugin::Date, __DATE__);
@@ -82,6 +88,26 @@ WPlugin::WPlugin(WPluginManager *parent) {
                           QString::number(static_cast<qint64>(
                           QRandomGenerator::system()->generate())));
     d->doc.setDefault(Plugin::Path, "");
+    d->doc.setDefault(Plugin::Enabled, true);
+    d->doc.setDefault(Plugin::Type, QString());
+    d->doc.setDefault(Plugin::Init, QString());
+    d->doc.setDefault(Plugin::RelativePath, QString());
+    d->doc.setDefault(Plugin::ConfigPath, QString());
+    d->doc.setDefault(Package::DataPath, QString());
+    d->doc.setDefault(Plugin::LocalUuid, QString());
+    d->doc.setDefault(Plugin::MainWidget, false);
+    d->doc.setDefault(Plugin::ActiveMainWidget, false);
+    d->doc.setDefault(Plugin::Autorun, false);
+    d->doc.setDefault(Plugin::Admin, false);
+
+    // Crash-recovery bookkeeping. "Depends"/"DependsPath"/"Dependencies" are
+    // deliberately NOT registered: their "missing -> empty list" is the wanted
+    // semantics, and a registered default would break the embedded-metadata
+    // merge in readEmbeddedMetadata().
+    d->doc.setDefault(Plugin::LoadGuard, false);
+    d->doc.setDefault(Plugin::CrashCount, 0);
+    d->doc.setDefault(Plugin::LastCrash, QString());
+    d->doc.setDefault(Plugin::TempDisabled, false);
 
     d->m_stateMachine = new WPluginStateMachine(this);
 }
@@ -101,10 +127,10 @@ bool WPlugin::readConfig(const QString &filePath, QJsonObject config) {
         return false;
 
     const QString relativePath =
-        qvariant_cast<QString>(d->doc.get(Plugin::RelativePath));
+        qvariant_cast<QString>(d->doc.value(Plugin::RelativePath));
     const QString absolutePath = WPath().resolvePath(filePath, relativePath);
-    d->doc.set(Plugin::Path, absolutePath);
-    d->doc.set(Plugin::ConfigPath, filePath);
+    d->doc.setValue(Plugin::Path, absolutePath);
+    d->doc.setValue(Plugin::ConfigPath, filePath);
     return true;
 }
 
@@ -146,9 +172,32 @@ bool WPlugin::load() {
         setState(PluginState::Loaded);
         return true;
     } else {
+        // A failed load may have created a backend object (e.g. a QPluginLoader that
+        // could not be loaded). Release it so a retry starts from a clean backend
+        // state, roll the state back to Unloaded, then park in Error.
+        rollbackBackend();
+        setState(PluginState::Unloaded);
         setState(PluginState::Error);
         return false;
     }
+}
+
+/// Releases any backend left behind by a failed load attempt and resets the
+/// backend flags. Does not deinit(): the plugin never reached Loaded, so there is
+/// no live interface to tear down.
+void WPlugin::rollbackBackend() {
+    Q_D(WPlugin);
+    if (d->loader) {
+        d->loader->unload();
+        delete d->loader;
+        d->loader = nullptr;
+    }
+    if (d->wif) {
+        delete d->wif;
+        d->wif = nullptr;
+    }
+    d->loaded = false;
+    d->type = WPluginPrivate::TYPE_NONE;
 }
 
 /// Unloads the backend and frees all related resources.
@@ -193,12 +242,12 @@ bool WPlugin::available() const {
 
 QVariant WPlugin::getMetaData(const QString &key) const {
     Q_D(const WPlugin);
-    return d->doc.get(key);
+    return d->doc.value(key);
 }
 
 bool WPlugin::hasMetaData(const QString &key) const {
     Q_D(const WPlugin);
-    return d->doc.hasArg(key);
+    return d->doc.contains(key) || d->doc.hasDefault(key);
 }
 
 // When registered, the manager may rewrite the value (e.g. to keep names unique).
@@ -207,7 +256,32 @@ void WPlugin::setMetaData(const QString &key, const QVariant &value) {
     QVariant stored = value;
     if (d->parent)
         stored = d->parent->setPluginData(localUuid(), key, value);
-    d->doc.set(key, stored);
+    d->doc.setValue(key, stored);
+}
+
+/// Reads the embedded Qt metadata without loading the backend, so that the
+/// fixed UUID and the dependency list are known before loadPlugin() runs. Only
+/// the identity keys are merged, to avoid overwriting the plugin list entries.
+bool WPlugin::readEmbeddedMetadata() {
+    Q_D(WPlugin);
+    const QString filepath = qvariant_cast<QString>(getMetaData(Plugin::Path));
+    if (filepath.isEmpty() || !QLibrary::isLibrary(filepath))
+        return false;
+
+    QPluginLoader loader(filepath);
+    const QJsonObject meta = loader.metaData().value("MetaData").toObject();
+    if (meta.isEmpty())
+        return false;
+
+    static const QStringList accepted = {Plugin::Uuid, Plugin::Dependencies};
+    for (const QString &key : accepted) {
+        if (!meta.contains(key))
+            continue;
+        if (hasMetaData(key))
+            continue;
+        d->doc.setValue(key, meta.value(key).toVariant());
+    }
+    return true;
 }
 
 /// Loads a Qt plugin (DLL) and merges its embedded metadata into ours.
@@ -350,6 +424,59 @@ void WPlugin::setMainWidget(bool mainWidget) {
     setMetaData(Plugin::MainWidget, mainWidget);
 }
 
+bool WPlugin::isActiveMainWidget() const {
+    return getMetaData(Plugin::ActiveMainWidget).toBool();
+}
+void WPlugin::setActiveMainWidget(bool active) {
+    setMetaData(Plugin::ActiveMainWidget, active);
+}
+
+// Defaults to true: the "Enabled" key has an explicit per-key default of true.
+bool WPlugin::enabled() const {
+    return getMetaData(Plugin::Enabled).toBool();
+}
+void WPlugin::setEnabled(bool enabled) {
+    setMetaData(Plugin::Enabled, enabled);
+}
+
+bool WPlugin::loadGuard() const {
+    return getMetaData(Plugin::LoadGuard).toBool();
+}
+void WPlugin::setLoadGuard(bool guard) {
+    setMetaData(Plugin::LoadGuard, guard);
+}
+
+int WPlugin::crashCount() const {
+    return getMetaData(Plugin::CrashCount).toInt();
+}
+void WPlugin::setCrashCount(int count) {
+    setMetaData(Plugin::CrashCount, count);
+}
+
+QString WPlugin::lastCrash() const {
+    return getMetaData(Plugin::LastCrash).toString();
+}
+void WPlugin::setLastCrash(const QString &time) {
+    setMetaData(Plugin::LastCrash, time);
+}
+
+bool WPlugin::tempDisabled() const {
+    return getMetaData(Plugin::TempDisabled).toBool();
+}
+void WPlugin::setTempDisabled(bool disabled) {
+    setMetaData(Plugin::TempDisabled, disabled);
+}
+
+bool WPlugin::persistMetaData() {
+    Q_D(WPlugin);
+    // Only the instance configuration is writable; the descriptor that lives
+    // in the plugins folder is part of the installation and stays untouched.
+    const QString path = instanceConfigPath();
+    if (path.isEmpty())
+        return false;
+    return d->doc.save(path);
+}
+
 bool WPlugin::autorun() const { return getMetaData(Plugin::Autorun).toBool(); }
 void WPlugin::setAutorun(bool autorun) {
     setMetaData(Plugin::Autorun, autorun);
@@ -363,6 +490,37 @@ QStringList WPlugin::depends() const {
 }
 void WPlugin::setDepends(const QStringList &depends) {
     setMetaData(Plugin::Depends, depends);
+}
+
+// Prefers the UUID list declared in the embedded metadata; falls back to the
+// legacy name-based "Depends" entry so old plugins keep working.
+QStringList WPlugin::dependencies() const {
+    if (hasMetaData(Plugin::Dependencies)) {
+        const QStringList uuids =
+            getMetaData(Plugin::Dependencies).toStringList();
+        if (!uuids.isEmpty())
+            return uuids;
+    }
+    return depends();
+}
+void WPlugin::setDependencies(const QStringList &dependencies) {
+    setMetaData(Plugin::Dependencies, dependencies);
+}
+
+QStringList WPlugin::optionalDependencies() const {
+    return getMetaData(Plugin::OptionalDependencies).toStringList();
+}
+void WPlugin::setOptionalDependencies(const QStringList &dependencies) {
+    setMetaData(Plugin::OptionalDependencies, dependencies);
+}
+
+QString WPlugin::lastError() const {
+    Q_D(const WPlugin);
+    return d->lastError;
+}
+void WPlugin::setLastError(const QString &error) {
+    Q_D(WPlugin);
+    d->lastError = error;
 }
 
 QStringList WPlugin::dependsPath() const {
@@ -391,6 +549,87 @@ QString WPlugin::configPath() const {
 }
 void WPlugin::setConfigPath(const QString &configPath) {
     setMetaData(Plugin::ConfigPath, configPath);
+}
+
+QString WPlugin::instanceConfigPath() const {
+    const QUuid id = localUuid();
+    if (id.isNull())
+        return {};
+    return WPath().getDataFolder(id) +
+           QString::fromLatin1(Package::ConfigFile);
+}
+
+bool WPlugin::loadInstanceConfig() {
+    Q_D(WPlugin);
+    const QString path = instanceConfigPath();
+    if (path.isEmpty())
+        return false;
+
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
+        return false;
+    const QJsonObject obj =
+        QJsonDocument::fromJson(file.readAll()).object();
+    file.close();
+    if (obj.isEmpty())
+        return false;
+
+    // The descriptor of the current installation owns the location-derived
+    // keys; everything else is state persisted by the previous run.
+    static const QStringList locationKeys = {
+        Plugin::Path, Plugin::ConfigPath, Package::DataPath,
+        Plugin::RelativePath};
+    for (auto it = obj.begin(); it != obj.end(); ++it) {
+        if (locationKeys.contains(it.key()))
+            continue;
+        d->doc.setValue(it.key(), it.value().toVariant());
+    }
+    return true;
+}
+
+QString WPlugin::packageDataDir() const {
+    return getMetaData(Package::DataPath).toString();
+}
+
+// Written straight into the document (not through the manager) because the
+// resolved storage root is derived at scan time and is not a user setting.
+void WPlugin::setPackageDataDir(const QString &dataDir) {
+    Q_D(WPlugin);
+    d->doc.setValue(Package::DataPath, dataDir);
+}
+
+// Storage root of a plugin is unified for every installation:
+// <module folder>/data/<local uuid>/. A descriptor-declared DataPath is only
+// used as a fallback, for callers that ask before the local uuid is assigned.
+static QString pluginStorageRoot(const WPlugin *plugin) {
+    if (!plugin)
+        return QString();
+    const QString unified = WPath().getDataFolder(plugin->localUuid());
+    if (!unified.isEmpty())
+        return unified;
+    return plugin->packageDataDir();
+}
+
+// Layout: <root>/config.json plus <root>/data/ which is the plugin library.
+// Inside the library the standard folders live next to the plugin's own data:
+// <root>/data/config, <root>/data/data, <root>/data/logs, ...
+QDir WPlugin::libraryDir() const {
+    return QDir(QDir(pluginStorageRoot(this)).filePath(Package::DirData));
+}
+QDir WPlugin::dataDir() const {
+    return QDir(libraryDir().filePath(Package::DirData));
+}
+QDir WPlugin::configDir() const {
+    return QDir(libraryDir().filePath(Package::DirConfig));
+}
+QDir WPlugin::logsDir() const {
+    return QDir(libraryDir().filePath(Package::DirLogs));
+}
+QDir WPlugin::tempDir() const {
+    return QDir(libraryDir().filePath(Package::DirTemp));
+}
+QDir WPlugin::resourceDir() const {
+    return QDir(libraryDir().filePath(Package::DirResource));
 }
 
 } // namespace we

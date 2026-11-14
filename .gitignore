@@ -1,4 +1,8 @@
+*.log
 build/
+# In-tree qmake output folders
+debug/
+release/
 
 # C++ objects and libs
 *.slo

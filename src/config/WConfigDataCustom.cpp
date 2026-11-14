@@ -1,4 +1,7 @@
 /**
+ * @file WConfigDataCustom.cpp
+ * @brief Implementation of WConfigDataCustom.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -71,12 +74,17 @@ bool WConfigDataCustom::setTemporary(const QVariant &value) {
 }
 
 bool WConfigDataCustom::setPersistent(const QVariant &val, bool emitSignal) {
-    Q_UNUSED(emitSignal);
+    const WConfigCustomType *t = typeFor(m_typeName);
+    // Consistent with the other data types: update only when the stored value
+    // actually changes, and notify observers according to emitSignal. After a save,
+    // syncPersistentRecursive(true) reaches this path, so the notification refreshes
+    // the undo button of bound items.
+    if (valuesEqual(m_saved, val, t))
+        return false;
     m_saved = val;
-    if (const WConfigCustomType *t = typeFor(m_typeName))
-        m_value = t->deserialize(val);
-    else
-        m_value = val;
+    m_value = t ? t->deserialize(val) : val;
+    if (emitSignal)
+        notifyChange();
     return true;
 }
 

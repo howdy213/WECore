@@ -1,4 +1,7 @@
 /**
+ * @file WConfigItemWidget.cpp
+ * @brief Implementation of WConfigItemWidget.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -18,6 +21,8 @@
  * limitations under the License.
  */
 #include "WECore/config/WConfigItemWidget.h"
+#include "WECore/config/WConfigCustomType.h"
+#include "WECore/config/WConfigDataCustom.h"
 #include "WECore/config/WConfigEditorAction.h"
 #include "WECore/config/WConfigEditorArray.h"
 #include "WECore/config/WConfigEditorBool.h"
@@ -35,13 +40,31 @@
 #include <QHBoxLayout>
 #include <QMessageBox>
 #include <QStyle>
+#include <QTimer>
 #include <QVBoxLayout>
 
 namespace we::config {
 
+namespace {
+// A custom type may declare itself display-only (e.g. "label"), in which case the
+// item is rendered without the reset-to-default and undo buttons.
+bool customTypeSuppressesButtons(const WConfigDataBase *data) {
+    if (!data || data->type() != DataType::Custom)
+        return false;
+    const auto *custom = dynamic_cast<const WConfigDataCustom *>(data);
+    if (!custom)
+        return false;
+    const WConfigCustomType *t =
+        WConfigCustomTypeRegistry::instance().type(custom->typeName());
+    return t && t->suppressEditButtons;
+}
+} // namespace
+
 WConfigItemWidget::WConfigItemWidget(WConfigDataBase *data,
                                      WConfigItemWidgetStyle style, QWidget *parent)
     : QWidget(parent), m_data(data) {
+    m_suppressButtons = customTypeSuppressesButtons(data);
+
     QVBoxLayout *mainLayout = new QVBoxLayout(this);
     mainLayout->setSpacing(Layout::ItemSpacing);
     mainLayout->setContentsMargins(Layout::ContentsMargin, Layout::ContentsMargin,
@@ -66,8 +89,10 @@ WConfigItemWidget::WConfigItemWidget(WConfigDataBase *data,
         titleLayout->addStretch();
 
         createButtons();
-        titleLayout->addWidget(m_resetButton);
-        titleLayout->addWidget(m_undoButton);
+        if (m_resetButton)
+            titleLayout->addWidget(m_resetButton);
+        if (m_undoButton)
+            titleLayout->addWidget(m_undoButton);
 
         mainLayout->addLayout(titleLayout);
 
@@ -117,8 +142,10 @@ WConfigItemWidget::WConfigItemWidget(WConfigDataBase *data,
             inlineLayout->addWidget(m_editor, 1);
         }
         createButtons();
-        inlineLayout->addWidget(m_resetButton);
-        inlineLayout->addWidget(m_undoButton);
+        if (m_resetButton)
+            inlineLayout->addWidget(m_resetButton);
+        if (m_undoButton)
+            inlineLayout->addWidget(m_undoButton);
         mainLayout->addLayout(inlineLayout);
     } else {
         // Compact: editor + reset/undo buttons on the right.
@@ -129,8 +156,10 @@ WConfigItemWidget::WConfigItemWidget(WConfigDataBase *data,
         if (m_editor)
             compactLayout->addWidget(m_editor, 1);
         createButtons();
-        compactLayout->addWidget(m_resetButton);
-        compactLayout->addWidget(m_undoButton);
+        if (m_resetButton)
+            compactLayout->addWidget(m_resetButton);
+        if (m_undoButton)
+            compactLayout->addWidget(m_undoButton);
         mainLayout->addLayout(compactLayout);
     }
 
@@ -148,7 +177,15 @@ WConfigItemWidget::WConfigItemWidget(WConfigDataBase *data,
     setFocusPolicy(Qt::ClickFocus);
 
     m_itemRef = QSharedPointer<WConfigItemRef>::create(m_data);
-    m_itemRef->setOnChanged([this]() { updateUndoVisibility(); });
+    // Refresh this item's display when the data item is modified externally (a
+    // setPersistent write or a property change), so resident settings pages do not
+    // stay on stale values. The editor's own input goes through setTemporary and
+    // does not emit the notification, so the two do not overwrite each other. Defer
+    // to the next event-loop iteration: the notification may be emitted while the
+    // config write lock is held, and refreshing immediately risks reentrancy.
+    m_itemRef->setOnChanged([this]() {
+        QTimer::singleShot(0, this, [this]() { refresh(); });
+    });
     updateUndoVisibility();
     if (m_editor) {
         connect(m_editor, &WConfigEditorBase::valueChanged, this,
@@ -156,7 +193,7 @@ WConfigItemWidget::WConfigItemWidget(WConfigDataBase *data,
     }
 
     resolveVisibilityRule();
-    updateVisibility();
+    updateState();
 }
 
 void WConfigItemWidget::resolveVisibilityRule() {
@@ -189,7 +226,7 @@ void WConfigItemWidget::updateVisibility() {
 }
 
 void WConfigItemWidget::createButtons() {
-    if (m_resetButton || m_undoButton)
+    if (m_resetButton || m_undoButton || m_suppressButtons)
         return;
     m_resetButton = new QToolButton(this);
     m_resetButton->setText(QStringLiteral("🔄"));
@@ -281,6 +318,12 @@ void WConfigItemWidget::refresh() {
         m_editor->refreshFromData();
         m_editor->setConfigData(m_data);
     }
+    updateState();
+}
+
+void WConfigItemWidget::updateState() {
+    // Unified presentation state: enabled/disabled from item properties, undo button
+    // visibility from the modified state, and rule-based visibility.
     applyReadOnly();
     updateUndoVisibility();
     updateVisibility();

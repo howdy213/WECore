@@ -1,4 +1,7 @@
 /**
+ * @file WConfigEditorSelect.cpp
+ * @brief Implementation of WConfigEditorSelect.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

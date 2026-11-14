@@ -1,4 +1,7 @@
 /**
+ * @file WConfigDataDouble.h
+ * @brief Floating point configuration data item.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

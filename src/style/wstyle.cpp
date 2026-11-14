@@ -28,14 +28,18 @@
 #include "WECore/style/wdefaultstyle.h"
 #include "WECore/style/wfluentstyle.h"
 #include "WECore/style/wqssstyle.h"
+#include "WECore/style/wskystyle.h"
 
 #include <QApplication>
 #include <QDebug>
 #include <QFile>
 #include <QFileDialog>
+#include <QHash>
 #include <QStyle>
 #include <QStyleFactory>
 #include <QWidget>
+
+#include <algorithm>
 
 namespace we::style {
 
@@ -45,6 +49,18 @@ namespace {
 WStyle *s_active = nullptr;
 /// Style the application started with, captured before WStyle changes anything.
 QString s_originalStyleKey;
+
+/// Registered custom styles. The key is the lower-cased name, so the lookup is
+/// case-insensitive like the rest of the selection; the value keeps the name as
+/// it was registered, which is what availableStyles() reports.
+struct RegisteredStyle {
+    QString name;
+    WStyle::StyleFactory factory;
+};
+QHash<QString, RegisteredStyle> &registeredStyleMap() {
+    static QHash<QString, RegisteredStyle> map;
+    return map;
+}
 
 QString originalStyleKey() {
     if (s_originalStyleKey.isEmpty() && QApplication::style())
@@ -61,10 +77,33 @@ WStyle::~WStyle() {
         s_active = nullptr;
 }
 
+void WStyle::registerStyle(const QString &styleName,
+                           const StyleFactory &factory) {
+    if (styleName.isEmpty() || !factory)
+        return;
+    registeredStyleMap().insert(styleName.toLower(),
+                                RegisteredStyle{styleName, factory});
+}
+
+bool WStyle::unregisterStyle(const QString &styleName) {
+    return registeredStyleMap().remove(styleName.toLower()) > 0;
+}
+
+QStringList WStyle::registeredStyles() {
+    QStringList names;
+    const auto map = registeredStyleMap();
+    for (auto it = map.constBegin(); it != map.constEnd(); ++it)
+        names << it.value().name;
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
 QStringList WStyle::availableStyles() {
     QStringList names;
     // "Default" keeps whatever the platform installed, so it always comes first.
     names << QString::fromLatin1(StyleDefault);
+    // The built-in sheets come next, before the styles QStyleFactory provides.
+    names << QString::fromLatin1(StyleSky);
     // Everything else Qt can paint with is applied through QStyleFactory, no
     // matter where it comes from: Qt's own styles and the style plugins installed
     // for Qt, including the ones put in place by hand. Listing them straight from
@@ -75,6 +114,19 @@ QStringList WStyle::availableStyles() {
             key.compare(QString::fromLatin1(StyleQss), Qt::CaseInsensitive) != 0)
             names << key;
     }
+    // Styles registered by a plugin or by the application itself are selectable
+    // just like the built-in ones, so they are listed next to them.
+    for (const QString &name : registeredStyles()) {
+        bool known = false;
+        for (const QString &existing : std::as_const(names)) {
+            if (existing.compare(name, Qt::CaseInsensitive) == 0) {
+                known = true;
+                break;
+            }
+        }
+        if (!known)
+            names << name;
+    }
     names << QString::fromLatin1(StyleQss);
     return names;
 }
@@ -83,6 +135,9 @@ WStyle *WStyle::create(const QString &styleName) {
     WStyle *style = nullptr;
     if (styleName.compare(QString::fromLatin1(StyleQss), Qt::CaseInsensitive) == 0) {
         style = new WQssStyle;
+    } else if (styleName.compare(QString::fromLatin1(StyleSky),
+                                 Qt::CaseInsensitive) == 0) {
+        style = new WSkyStyle;
     } else if (styleName.compare(QString::fromLatin1(StyleDefault),
                                  Qt::CaseInsensitive) == 0) {
         style = new WDefaultStyle;
@@ -92,7 +147,15 @@ WStyle *WStyle::create(const QString &styleName) {
         // Only picked when the plugin is really there: without it the style cannot
         // be created, and the generic path below reports that with a warning.
         style = new WFluentUIStyle;
-    } else {
+    }
+    if (!style) {
+        // A style registered by a plugin takes precedence over a Qt style of the
+        // same name: the registration is explicit, the QStyleFactory key is not.
+        const auto it = registeredStyleMap().constFind(styleName.toLower());
+        if (it != registeredStyleMap().constEnd())
+            style = it.value().factory();
+    }
+    if (!style) {
         // Anything else is expected to be a Qt style: a built-in one or one
         // provided by an installed style plugin. WDefaultStyle applies it, so no
         // plugin needs a wrapper of its own.
@@ -116,7 +179,7 @@ void WStyle::buildTemplate(we::config::WConfigTemplate &tmpl,
                            const QString &path) {
     tmpl.addSelect(path, QString::fromLatin1(KeyStyleName),
                    we::config::WConfigItemInfo()
-                       .defaultValue(QString::fromLatin1(StyleDefault))
+                       .defaultValue(QString::fromLatin1(StyleSky))
                        .displayName(tr("Style"))
                        .description(tr("Selects how the application is painted"))
                        .options(availableStyles()));
@@ -125,8 +188,10 @@ void WStyle::buildTemplate(we::config::WConfigTemplate &tmpl,
     // not by a list kept here: what this collects is what they report. The same
     // report tells which styles an entry belongs to, so the sections below can be
     // shown only while one of those styles is selected.
-    QStringList themeOptions = WQssStyle::themeOptions();
-    QStringList themedStyles = QStringList() << QString::fromLatin1(StyleQss);
+    QStringList themeOptions = WSkyStyle::themeOptions();
+    QStringList themedStyles = QStringList()
+                               << QString::fromLatin1(StyleSky)
+                               << QString::fromLatin1(StyleQss);
     QStringList colorThemeOptions;
     QStringList colorThemeStyles;
     // Only present when the plugin is installed for Qt: without the dll the style
@@ -167,24 +232,26 @@ void WStyle::buildTemplate(we::config::WConfigTemplate &tmpl,
     }
     if (fluentAvailable)
         WFluentUIStyle::buildTemplate(tmpl, path);
-    // Only the QSS implementation loads these sheets: the others paint without them,
-    // so the entries are shown while QSS is selected and left alone otherwise.
-    const QStringList qssStyles =
-        QStringList() << QString::fromLatin1(StyleQss);
+    // Only the sheet-based implementations load these files: the others paint
+    // without them, so the entries are shown for those styles and left alone
+    // otherwise.
+    const QStringList sheetStyles = QStringList()
+                                    << QString::fromLatin1(StyleSky)
+                                    << QString::fromLatin1(StyleQss);
     tmpl.addCustom(path, QString::fromLatin1(KeyStyleFile),
                    we::config::WConfigItemInfo()
                        .defaultValue(QString())
                        .displayName(tr("Style file"))
                        .description(tr("Style sheet replacing the built-in theme"))
                        .defaultItem(QStringLiteral("path"))
-                       .visibleWhen(QString::fromLatin1(KeyStyleName), qssStyles));
+                       .visibleWhen(QString::fromLatin1(KeyStyleName), sheetStyles));
     tmpl.addCustom(path, QString::fromLatin1(KeyThemeFile),
                    we::config::WConfigItemInfo()
                        .defaultValue(QString())
                        .displayName(tr("Theme file"))
                        .description(tr("Style sheet loaded after the built-in theme"))
                        .defaultItem(QStringLiteral("path"))
-                       .visibleWhen(QString::fromLatin1(KeyStyleName), qssStyles));
+                       .visibleWhen(QString::fromLatin1(KeyStyleName), sheetStyles));
     tmpl.setViewerMeta(path, tr("Style"), tr("Application appearance"));
     if (path.isEmpty())
         return;

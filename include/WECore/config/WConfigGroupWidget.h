@@ -1,4 +1,7 @@
 /**
+ * @file WConfigGroupWidget.h
+ * @brief Group box that lays out one section of configuration items.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

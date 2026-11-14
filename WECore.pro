@@ -11,13 +11,20 @@
 # Copyright 2025-2026 howdy213
 # Licensed under the Apache License, Version 2.0
 QT += widgets statemachine
+# The single instance guard uses QLocalServer/QLocalSocket for argument
+# forwarding between processes.
+QT += network
+# The plugin packager uses Qt's private zip reader/writer. Private modules only
+# add include paths; the symbols themselves live in Qt6Core, and no private
+# header is exposed through WECore's public headers.
+QT += core-private
 TARGET = wecore
 TEMPLATE = lib
 
 # Export the WE_EXPORT macro when building the library.
 DEFINES += WE_LIBRARY
 
-LIBS += -luser32 -lshell32
+LIBS += -luser32 -lshell32 -lole32 -luuid
 
 win32 {
     CONFIG(debug, debug|release) {
@@ -70,24 +77,34 @@ HEADERS += \
     include/WECore/def/wedef.h \
     include/WECore/utils/wpath.h \
     include/WECore/utils/wshellexecute.h \
+    include/WECore/utils/wshortcut.h \
     include/WECore/metadata/wmetadata.h \
     include/WECore/metadata/wmetadocument.h \
     include/WECore/plugin/wplugin.h \
     include/WECore/plugin/wpluginconfigmanager.h \
     include/WECore/plugin/wpluginconfigwidget.h \
     include/WECore/plugin/wplugininterface.h \
+    include/WECore/plugin/wpluginloader.h \
     include/WECore/plugin/wpluginmanager.h \
     include/WECore/plugin/wpluginmessage.h \
-    include/WECore/plugin/wpluginproxy.h \
+    include/WECore/plugin/wpluginmetaschema.h \
+    include/WECore/plugin/wpluginpackager.h \
+    include/WECore/plugin/wpluginrecovery.h \
     include/WECore/plugin/wpluginscanner.h \
     include/WECore/plugin/wpluginstatemachine.h \
+    include/WECore/plugin/wpluginwatcher.h \
     include/WECore/plugin/wvirtualplugin.h \
     include/WECore/service/wserviceregistry.h \
     include/WECore/service/wserviceproxy.h \
+    include/WECore/service/wuipageservice.h \
     include/WECore/style/wstyle.h \
     include/WECore/style/wdefaultstyle.h \
     include/WECore/style/wfluentstyle.h \
     include/WECore/style/wqssstyle.h \
+    include/WECore/style/wskystyle.h \
+    include/WECore/system/winstanceguard.h \
+    include/WECore/system/wlocalserver.h \
+    include/WECore/system/wurlscheme.h \
     include/WECore/we/we.h \
     include/WECore/we/webase.h \
     include/WECore/we/webasedata.h \
@@ -130,24 +147,40 @@ SOURCES += \
     src/metadata/wmetadocument.cpp \
     src/utils/wpath.cpp \
     src/utils/wshellexecute.cpp \
+    src/utils/wshortcut.cpp \
     src/plugin/wplugin.cpp \
     src/plugin/wpluginconfigmanager.cpp \
     src/plugin/wpluginconfigwidget.cpp \
+    src/plugin/wpluginloader.cpp \
     src/plugin/wpluginmanager.cpp \
-    src/plugin/wpluginproxy.cpp \
+    src/plugin/wpluginmetaschema.cpp \
+    src/plugin/wpluginpackager.cpp \
+    src/plugin/wpluginrecovery.cpp \
     src/plugin/wpluginscanner.cpp \
     src/plugin/wpluginstatemachine.cpp \
+    src/plugin/wpluginwatcher.cpp \
     src/plugin/wvirtualplugin.cpp \
+    src/service/wserviceproxy.cpp \
     src/service/wserviceregistry.cpp \
     src/style/wstyle.cpp \
     src/style/wdefaultstyle.cpp \
     src/style/wfluentstyle.cpp \
     src/style/wqssstyle.cpp \
+    src/style/wskystyle.cpp \
+    src/system/winstanceguard.cpp \
+    src/system/wlocalserver.cpp \
+    src/system/wurlscheme.cpp \
     src/we/we.cpp \
     src/we/webase.cpp \
     src/we/webasedata.cpp \
     src/we/weclass.cpp \
     src/widget/wwidgetmanager.cpp
+
+# Icons the built-in styles reference from their sheets (the drop-down / spin
+# arrow glyphs of the Sky look, in its light and dark variant), embedded as
+# ":/wecore/icons/...".
+RESOURCES += \
+    resources/wecore.qrc
 
 # Run lupdate / lrelease from Qt Creator (Tools > External > Linguist) to
 # regenerate the .ts and build the .qm from it.

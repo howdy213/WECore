@@ -1,4 +1,7 @@
 /**
+ * @file WConfigDataSelect.cpp
+ * @brief Implementation of WConfigDataSelect.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

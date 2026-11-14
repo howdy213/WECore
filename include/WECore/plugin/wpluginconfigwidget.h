@@ -27,21 +27,36 @@
 #ifndef WPLUGINCONFIGWIDGET_H
 #define WPLUGINCONFIGWIDGET_H
 
+#include <QJsonObject>
+#include <QMap>
+#include <QString>
 #include <QWidget>
 
 #include "WECore/plugin/wpluginconfigmanager.h"
+#include "WECore/plugin/wpluginmetaschema.h"
 
+class QFormLayout;
+class QLabel;
 class QPlainTextEdit;
 class QPushButton;
+class QScrollArea;
+class QTabWidget;
 class QTreeWidget;
 class QTreeWidgetItem;
+class QWidget;
 
 namespace we {
 
 /**
- * @brief Tree editor for the plugin configuration files.
+ * @brief Editor for the plugin configuration files.
  *
  * The manager is borrowed, not owned; it must outlive this widget.
+ *
+ * The right hand side has two tabs. The "Metadata" tab renders one labelled
+ * control per key of WPluginMetaSchema, so keys that are missing from the file
+ * are still shown (with their default) instead of being invisible, and any key
+ * the schema does not know is appended as an editable field. The "JSON" tab
+ * keeps the previous raw text editor for advanced cases.
  */
 class WE_EXPORT WPluginConfigWidget : public QWidget {
     Q_OBJECT
@@ -77,17 +92,44 @@ private slots:
     void onEditFile();
     void onCancelEdit();
     void onRefresh();
+    void onImportPlugin();
+    void onExportPlugin();
+    void onApplyMetadata();
+    void onReloadMetadata();
     void onCurrentItemChanged(QTreeWidgetItem *current,
                               QTreeWidgetItem *previous);
 
 private:
     void setupUi();
-    void rebuildTreeFromManager();
+    void setupMetaPage();
+    /// Rebuilds the tree; @p preferredPath is re-selected when it still exists,
+    /// otherwise the first plugin leaf is selected.
+    void rebuildTreeFromManager(const QString &preferredPath = QString());
     QTreeWidgetItem *createItemForNode(WPluginTreeNode *node,
                                        QTreeWidgetItem *parentItem);
     WPluginTreeNode *nodeFromItem(QTreeWidgetItem *item) const;
     void updateDetailForNode(WPluginTreeNode *node);
 
+    /// Rebuilds the metadata form for @p node from the schema and its file.
+    void rebuildMetaForm(WPluginTreeNode *node);
+    /// Clears every row of the metadata form.
+    void clearMetaForm();
+    /// Creates the editor for @p field, pre-set to @p value.
+    QWidget *createEditor(const WPluginMetaField &field, const QVariant &value);
+    /// Current value of an editor created by createEditor().
+    QVariant editorValue(QWidget *editor, WPluginMetaType type) const;
+    /// Reads the JSON object of the file backing @p node.
+    QJsonObject readNodeJson(WPluginTreeNode *node) const;
+    /// Whether @p node is a leaf plugin metadata file (not the root/container).
+    bool isPluginLeaf(WPluginTreeNode *node) const;
+    /// Selects the tree item whose node points at @p absolutePath, if any.
+    void selectNodeByPath(const QString &absolutePath);
+
+public:
+    /// Writes the metadata form of the selected leaf back to its JSON file.
+    bool applyMetadata();
+
+private:
     WPluginTreeNode *parentForNewNode() const;
     QString absolutePathForNewNode(WPluginTreeNode *parent,
                                    const QString &path) const;
@@ -103,8 +145,25 @@ private:
     QPushButton *editPathBtn_ = nullptr;
     QPushButton *editFileBtn_ = nullptr;
     QPushButton *refreshBtn_ = nullptr;
+    QPushButton *importBtn_ = nullptr;
+    QPushButton *exportBtn_ = nullptr;
     QPushButton *cancelEditBtn_ = nullptr;
     bool selectionMode_ = false;
+
+    // Metadata form (schema driven).
+    QTabWidget *tabs_ = nullptr;
+    QWidget *metaPage_ = nullptr;
+    QWidget *rawPage_ = nullptr;
+    QLabel *statusLabel_ = nullptr;
+    QLabel *metaHint_ = nullptr;
+    QScrollArea *formScroll_ = nullptr;
+    QWidget *formHost_ = nullptr;
+    QFormLayout *formLayout_ = nullptr;
+    QPushButton *applyMetaBtn_ = nullptr;
+    QPushButton *reloadMetaBtn_ = nullptr;
+    QMap<QString, QWidget *> fieldEditors_;
+    QMap<QString, WPluginMetaType> fieldTypes_;
+    WPluginTreeNode *metaNode_ = nullptr;
 
     bool editing_ = false;
     QString editingFilePath_;

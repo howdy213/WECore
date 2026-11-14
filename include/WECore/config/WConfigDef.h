@@ -1,4 +1,7 @@
 /**
+ * @file WConfigDef.h
+ * @brief Configuration type definitions and factory helpers.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -81,6 +84,23 @@ enum class DeletionPolicy {
     AllowAll,              // any item may be removed (template items included)
     AllowNonTemplateOnly,  // only non-template (dynamically added) items may be removed
     DisallowAll            // no item may be removed
+};
+
+// Structural change kind reported by WConfig::structureChanged() when the tree is
+// mutated at runtime (addItem/addDirectory/remove and their implied removals).
+enum class StructureChange {
+    ItemAdded,
+    ItemRemoved,
+    DirectoryAdded,
+    DirectoryRemoved
+};
+
+// Per-directory display filter used by the settings UI. It only affects which
+// items are rendered; it never changes the stored data.
+enum class WConfigFilterMode {
+    None,       // show everything (default)
+    Whitelist,  // show only the keys listed in displayFilterKeys()
+    Blacklist   // show everything except the keys listed in displayFilterKeys()
 };
 QVariant defaultVariantForType(DataType type);
 QVariant convertVariantToType(const QVariant& value, DataType targetType);

@@ -1,4 +1,7 @@
 /**
+ * @file WConfigDataBase.h
+ * @brief Base class of all configuration data items.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0
@@ -47,6 +50,10 @@ public:
     WConfigViewer *parent() const { return m_parent; }
     const WConfigItemInfo &info() const { return m_info; }
     void setInfo(const WConfigItemInfo &info) { m_info = info; }
+    // Runtime rewrite of the item info (title / description / default value /
+    // properties) followed by a change notification, so observers such as the
+    // settings UI pick the new metadata up immediately. setInfo() stays silent.
+    void setInfoRuntime(const WConfigItemInfo &info);
     void setParent(WConfigViewer *parent) { m_parent = parent; }
     bool isFromTemplate() const { return m_isFromTemplate; }
     void setIsFromTemplate(bool from) { m_isFromTemplate = from; }
@@ -86,12 +93,16 @@ public:
     }
     bool isLocked() const { return m_lockCount > 0; }
     bool isEffectivelyLocked() const;
+    // Explicitly notify observers that this data item changed. setTemporary does not
+    // notify by itself (to avoid editor write loops), so external writes through
+    // references (WConfigItemRef / WConfigDirRef) must call this method to let
+    // observers such as settings pages refresh their display.
+    void notifyChange();
 
 protected:
     WConfigDataBase() = default;
     void init(DataType type, const QString &key, const WConfigItemInfo &info,
               WConfigViewer *parent = nullptr);
-    void notifyChange();
     void notifyDestroy();
     bool m_isFromTemplate = false;
     DataType m_type = DataType::None;

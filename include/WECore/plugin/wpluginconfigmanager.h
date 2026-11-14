@@ -50,9 +50,27 @@ struct WPluginTreeNode {
     QString key;              ///< KeyName inside the parent file.
     QString path;             ///< Path as written in the parent file.
     QString absolutePath;     ///< Resolved path.
-    bool isContainer = false; ///< True when the file lists child plugins.
+    bool isContainer = false; ///< True when the file lists child plugins (a
+                              ///< package).
+    QString packageName;      ///< PackageName declared by the file ("" if none).
+    QString dataPath;         ///< DataPath as written in the file ("" if none).
+    QString dataDir;          ///< DataPath resolved to absolute ("" if none).
     WPluginTreeNode *parent = nullptr;
     QList<WPluginTreeNode *> children;
+
+    /**
+   * @brief Storage root inherited by this node.
+   *
+   * Returns the DataPath of the nearest node on the self/ancestor chain that
+   * declares one, so a nested package overrides its parent's storage root and a
+   * leaf plugin without a storage of its own reuses the enclosing package's.
+   */
+    QString effectiveDataDir() const {
+        for (const WPluginTreeNode *n = this; n; n = n->parent)
+            if (!n->dataDir.isEmpty())
+                return n->dataDir;
+        return QString();
+    }
 };
 
 /**
@@ -87,6 +105,27 @@ public:
     bool removeNode(WPluginTreeNode *node);
     /// Rewrites @p node's Path entry in its parent file.
     bool setNodePath(WPluginTreeNode *node, const QString &newPath);
+
+    /// Storage root of @p node: the nearest self/ancestor declaring a DataPath.
+    QString effectiveDataDir(WPluginTreeNode *node) const;
+
+    /// Creates @p dataDir and its `data/` sub-directory; false when @p dataDir
+    /// is empty or a directory is unwritable.
+    bool ensurePackageStorage(const QString &dataDir) const;
+
+    /**
+   * @brief Programmatic access to a package's own descriptor fields.
+   *
+   * Unlike setNodePath() (which edits the entry in the parent file), these write
+   * @p key directly into the descriptor file @p node points at, so packages can
+   * be configured from code as well as from the JSON files.
+   */
+    bool setNodeField(WPluginTreeNode *node, const QString &key,
+                      const QVariant &value);
+    /// Sets the PackageName of the descriptor @p node points at.
+    bool setPackageName(WPluginTreeNode *node, const QString &name);
+    /// Sets the DataPath (storage root) of the descriptor @p node points at.
+    bool setDataPath(WPluginTreeNode *node, const QString &path);
 
     /// Contents of the file @p node points at, for previewing.
     QString readFileContent(WPluginTreeNode *node) const;

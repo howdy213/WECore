@@ -60,11 +60,20 @@ void WPluginScanner::findAllPlugin() {
     WPluginTreeNode *root = m_configManager->rootNode();
     std::function<void(WPluginTreeNode *)> loadNode =
         [&](WPluginTreeNode *node) {
+            // Runtime storage is unified under <module>/data/<local uuid>/ and
+            // is created when the plugin is registered; no folder is ever
+            // created inside the read-only plugins folder.
             if (!node->isContainer) {
                 const QFileInfo fileInfo(node->absolutePath);
                 const QJsonObject pluginObj = readJsonFile(node->absolutePath);
-                if (!pluginObj.isEmpty())
-                    findSinglePlugin(QDir(fileInfo.filePath()), pluginObj);
+                if (!pluginObj.isEmpty()) {
+                    // The plugin reuses the nearest package storage root above
+                    // it (which may be its own, when it declares a DataPath).
+                    const QString dataDir =
+                        m_configManager->effectiveDataDir(node);
+                    findSinglePlugin(QDir(fileInfo.filePath()), pluginObj,
+                                     dataDir);
+                }
             }
             for (WPluginTreeNode *child : std::as_const(node->children))
                 loadNode(child);
@@ -104,12 +113,20 @@ WPluginConfigManager *WPluginScanner::pluginConfigManager() {
     return m_configManager;
 }
 
-void WPluginScanner::findSinglePlugin(QDir curPath, QJsonObject pluginObj) {
+void WPluginScanner::findSinglePlugin(QDir curPath, QJsonObject pluginObj,
+                                      const QString &dataDir) {
     if (!pluginObj.contains(Plugin::RelativePath))
         return;
 
     WPlugin *plugin = new WPlugin(WE::inst()->getWEClass()->pluginManager());
     plugin->readConfig(curPath.path(), pluginObj);
+    // Remember the inherited package storage root so plugins can resolve their
+    // data/config/logs/temp directories without a file-system lookup.
+    if (!dataDir.isEmpty())
+        plugin->setPackageDataDir(dataDir);
+    // Merge the fixed UUID and dependency list before the plugin is registered,
+    // so dependency resolution can run without loading the backend.
+    plugin->readEmbeddedMetadata();
     WE::inst()->getWEClass()->pluginManager()->addPlugin(plugin);
 }
 

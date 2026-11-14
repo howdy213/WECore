@@ -1,4 +1,7 @@
 /**
+ * @file WConfigDocument.cpp
+ * @brief Implementation of WConfigDocument.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

@@ -1,9 +1,10 @@
 /**
  * @file wmetadata.h
- * @brief Template class for key‑value metadata storage with defaults.
+ * @brief Template class for key‑value metadata storage with per‑key defaults.
  *
  * WMetaData provides a dictionary‑like container that supports per‑key
- * defaults, a global fallback value, and import/export via QMap.
+ * defaults and import/export via QMap. A missing key resolves to T{} (or an
+ * explicit caller fallback) — there is no global fallback value.
  *
  * @author howdy213
  * @date 2026-09-25
@@ -29,6 +30,8 @@
 #include <QMap>
 #include <QScopedPointer>
 #include <QString>
+#include <QStringList>
+#include <QVariant>
 
 #include "WECore/def/wedef.h"
 
@@ -41,16 +44,16 @@ class WConfigPrivate
 public:
     QMap<QString, T> map;         ///< User‑set key‑value pairs.
     QMap<QString, T> defaultMap;  ///< Per‑key fallback values.
-    T defaultValue;               ///< Global fallback value.
 };
 
 /**
- * @brief Key‑value container with per‑key and global defaults.
+ * @brief Key‑value container with per‑key defaults and explicit missing semantics.
  *
- * get() resolves a key in order: user‑set value, per‑key default,
- * then the global default.
+ * value() resolves a key in order: user‑set value, per‑key default, then T{}
+ * (or the caller‑supplied fallback). There is no global fallback value, so a
+ * key that was never set and has no per‑key default yields T{}.
  */
-template <class T>
+template <class T = QVariant>
 class WE_EXPORT WMetaData
 {
     Q_DISABLE_COPY(WMetaData)
@@ -60,26 +63,41 @@ public:
 
     virtual ~WMetaData();
 
-    /// Returns the user value for @p key, else its per‑key default, else the global default.
-    T get(const QString &key) const;
+    /// True if @p key has a user‑set value.
+    bool contains(const QString &key) const;
+
+    /// True if @p key has a per‑key default.
+    bool hasDefault(const QString &key) const;
+
+    /// True if no user‑set values are stored.
+    bool isEmpty() const;
+
+    /// Returns the user value for @p key, else its per‑key default, else T{}.
+    T value(const QString &key) const;
+
+    /// Returns the user value for @p key, else its per‑key default, else @p fallback.
+    T value(const QString &key, const T &fallback) const;
+
+    /// Stores a user value; returns @c true if the key already existed (user value or default).
+    bool setValue(const QString &key, const T &value);
 
     /// Sets the per‑key default; returns @c false if a user value already overrides it.
     bool setDefault(const QString &key, const T &value);
 
-    /// True if @p key has a user value or a per‑key default.
-    bool hasArg(const QString &key) const;
+    /// Removes the user value of @p key; returns @c true if a user value was removed.
+    bool remove(const QString &key);
 
-    /// Stores a user value; returns @c true if the key already existed (user value or default).
-    bool set(const QString &key, const T &value);
+    /// Removes all user‑set values (per‑key defaults are kept).
+    void clear();
 
-    /// Sets the global fallback returned by get() when the key has no value or per‑key default.
-    void setDefaultValue(const T &value);
+    /// Returns the keys that have a user‑set value.
+    QStringList keys() const;
+
+    /// Returns the keys that have a per‑key default.
+    QStringList defaultKeys() const;
 
     /// Returns a copy of all user‑set key‑value pairs.
     QMap<QString, T> toMap() const;
-
-    /// Returns a copy of all per‑key defaults.
-    QMap<QString, T> toMapDefault() const;
 
 protected:
     QScopedPointer<WConfigPrivate<T>> d; ///< Private data (d‑pointer).
@@ -99,13 +117,49 @@ template <class T>
 WMetaData<T>::~WMetaData() = default;
 
 template <class T>
-T WMetaData<T>::get(const QString &key) const
+bool WMetaData<T>::contains(const QString &key) const
+{
+    return d->map.contains(key);
+}
+
+template <class T>
+bool WMetaData<T>::hasDefault(const QString &key) const
+{
+    return d->defaultMap.contains(key);
+}
+
+template <class T>
+bool WMetaData<T>::isEmpty() const
+{
+    return d->map.isEmpty();
+}
+
+template <class T>
+T WMetaData<T>::value(const QString &key) const
 {
     if (d->map.contains(key))
-        return d->map[key];
+        return d->map.value(key);
     if (d->defaultMap.contains(key))
-        return d->defaultMap[key];
-    return d->defaultValue;
+        return d->defaultMap.value(key);
+    return T{};
+}
+
+template <class T>
+T WMetaData<T>::value(const QString &key, const T &fallback) const
+{
+    if (d->map.contains(key))
+        return d->map.value(key);
+    if (d->defaultMap.contains(key))
+        return d->defaultMap.value(key);
+    return fallback;
+}
+
+template <class T>
+bool WMetaData<T>::setValue(const QString &key, const T &value)
+{
+    const bool existed = d->map.contains(key) || d->defaultMap.contains(key);
+    d->map.insert(key, value);
+    return existed;
 }
 
 template <class T>
@@ -116,35 +170,33 @@ bool WMetaData<T>::setDefault(const QString &key, const T &value)
 }
 
 template <class T>
-bool WMetaData<T>::hasArg(const QString &key) const
+bool WMetaData<T>::remove(const QString &key)
 {
-    return d->map.contains(key) || d->defaultMap.contains(key);
+    return d->map.remove(key) > 0;
 }
 
 template <class T>
-bool WMetaData<T>::set(const QString &key, const T &value)
+void WMetaData<T>::clear()
 {
-    const bool existed = hasArg(key);
-    d->map.insert(key, value);
-    return existed;
+    d->map.clear();
 }
 
 template <class T>
-void WMetaData<T>::setDefaultValue(const T &value)
+QStringList WMetaData<T>::keys() const
 {
-    d->defaultValue = value;
+    return d->map.keys();
+}
+
+template <class T>
+QStringList WMetaData<T>::defaultKeys() const
+{
+    return d->defaultMap.keys();
 }
 
 template <class T>
 QMap<QString, T> WMetaData<T>::toMap() const
 {
     return d->map;
-}
-
-template <class T>
-QMap<QString, T> WMetaData<T>::toMapDefault() const
-{
-    return d->defaultMap;
 }
 
 } // namespace we

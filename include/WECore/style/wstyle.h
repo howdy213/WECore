@@ -51,6 +51,8 @@
 #include <QStringList>
 #include <QVariantMap>
 
+#include <functional>
+
 class QWidget;
 
 namespace we::config {
@@ -64,6 +66,9 @@ namespace we::style {
 /// Any other value stored there is the key of a style QStyleFactory provides.
 inline constexpr auto StyleDefault = "Default";
 inline constexpr auto StyleQss = "QSS";
+/// Built-in sheet of the "Sky" look, so every window and plugin page is painted
+/// the same way. Handled by WSkyStyle, which offers a light and a dark theme.
+inline constexpr auto StyleSky = "Sky";
 /// Key of the FluentUI3 style plugin. It is handled by WFluentUIStyle, which knows
 /// how that style is driven; every other plugin key is applied as it is.
 inline constexpr auto StyleFluentUI3 = "FluentUI3";
@@ -94,14 +99,28 @@ inline constexpr auto KeyThemeFile = "ThemeFile";
 class WE_EXPORT WStyle : public QObject {
     Q_OBJECT
 public:
+    /// Creates a style instance. A registered factory is called through this.
+    using StyleFactory = std::function<WStyle *()>;
+
+    /// Registers @p factory under @p styleName, overriding an earlier entry with
+    /// the same name. A plugin registers its own style here, which makes it
+    /// selectable through availableStyles()/create() exactly like a built-in one.
+    static void registerStyle(const QString &styleName,
+                              const StyleFactory &factory);
+    /// Removes the entry registered under @p styleName; false if there was none.
+    static bool unregisterStyle(const QString &styleName);
+    /// Names registered through registerStyle(), in registration order.
+    static QStringList registeredStyles();
+
     /// Style names that can be selected: the built-in ones plus every key
     /// QStyleFactory knows, that is Qt's own styles and the style plugins
     /// installed for Qt (whether they ship with the application or were placed
-    /// by hand).
+    /// by hand), plus the styles registered through registerStyle().
     static QStringList availableStyles();
     /// Creates and installs the style named @p styleName, deleting the previously
     /// installed instance. Besides the built-in names this accepts any key
-    /// QStyleFactory knows. Returns nullptr for an unknown name.
+    /// QStyleFactory knows and any registered style. Returns nullptr for an
+    /// unknown name.
     static WStyle *create(const QString &styleName);
     /// The installed style, or nullptr before the first successful create().
     static WStyle *active();

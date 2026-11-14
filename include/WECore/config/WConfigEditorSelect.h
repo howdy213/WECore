@@ -1,4 +1,7 @@
 /**
+ * @file WConfigEditorSelect.h
+ * @brief Editor widget for single-choice items.
+ *
  * @author howdy213
  * @date 2026-09-25
  * @version 2.1.0

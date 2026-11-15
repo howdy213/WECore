@@ -22,6 +22,7 @@
  */
 #include "WECore/config/WConfigCustomBuiltins.h"
 #include "WECore/config/WConfigCustomType.h"
+#include "WECore/config/urlschemeconfig.h"
 #include <QColorDialog>
 #include <QFileDialog>
 #include <QHBoxLayout>
@@ -143,6 +144,8 @@ QVariant WConfigLabelEditor::editValue() const { return m_label->text(); }
 void WConfigLabelEditor::setEditValue(const QVariant &v) { m_label->setText(v.toString()); }
 
 void registerBuiltinCustomTypes() {
+    // Registered with the other built-in types, so no host has to do it.
+    ::registerUrlSchemeConfigTypes();
     WConfigCustomTypeRegistry &reg = WConfigCustomTypeRegistry::instance();
 
     WConfigCustomType path;

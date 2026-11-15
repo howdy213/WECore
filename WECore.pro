@@ -74,6 +74,8 @@ HEADERS += \
     include/WECore/config/WConfigTemplate.h \
     include/WECore/config/WConfigViewer.h \
     include/WECore/config/WConfigWidget.h \
+    include/WECore/config/WCoreSettings.h \
+    include/WECore/config/urlschemeconfig.h \
     include/WECore/def/wedef.h \
     include/WECore/utils/wpath.h \
     include/WECore/utils/wshellexecute.h \
@@ -144,6 +146,8 @@ SOURCES += \
     src/config/WConfigTemplate.cpp \
     src/config/WConfigViewer.cpp \
     src/config/WConfigWidget.cpp \
+    src/config/WCoreSettings.cpp \
+    src/config/urlschemeconfig.cpp \
     src/metadata/wmetadocument.cpp \
     src/utils/wpath.cpp \
     src/utils/wshellexecute.cpp \

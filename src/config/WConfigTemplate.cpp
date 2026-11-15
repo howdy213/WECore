@@ -377,6 +377,8 @@ WConfigViewer *WConfigTemplate::findViewer(const QString &path,
     return viewer;
 }
 
+void WConfigTemplate::clear() { clearAll(true); }
+
 void WConfigTemplate::applyTo(WConfigViewer *target) const {
     applyViewerTo(this, target);
 }

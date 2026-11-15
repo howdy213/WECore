@@ -108,6 +108,9 @@ public:
         OverwriteMode overwrite = OverwriteMode::KeepNonDefault,
         bool createIfNotExist = true);
     void applyTo(WConfigViewer *target) const;
+    /// Drops every declared item so the same template can be rebuilt in place,
+    /// e.g. to refresh localized display names without allocating a new one.
+    void clear();
     void setViewerMeta(const QString &path, const QString &displayName,
                        const QString &description);
 

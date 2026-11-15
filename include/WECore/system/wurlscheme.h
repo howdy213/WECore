@@ -74,10 +74,10 @@ public:
     /// The application's own scheme, e.g. "we-12345"; empty before initialize().
     QString instanceScheme() const { return instanceScheme_; }
     /**
-     * @brief A second, human readable scheme of this instance, e.g. "ClassSuite".
+     * @brief A second, human readable scheme of this instance, e.g. "custom".
      *
      * Empty when disabled. It is registered next to the numeric scheme, so both
-     * "we-12345://..." and "ClassSuite://..." reach the same instance.
+     * "we-12345://..." and "custom://..." reach the same instance.
      */
     QString customScheme() const { return customScheme_; }
     /**

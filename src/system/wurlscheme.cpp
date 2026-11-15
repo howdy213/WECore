@@ -24,6 +24,7 @@
 
 #include "WECore/def/wedef.h"
 #include "WECore/config/WConfig.h"
+#include "WECore/config/WCoreSettings.h"
 #include "WECore/utils/wpath.h"
 #include "WECore/we/we.h"
 #include "WECore/we/webase.h"
@@ -231,12 +232,18 @@ void WUrlScheme::readFromConfig() {
     we::config::WConfig *config = configDocument();
     if (!config)
         return;
-    instanceScheme_ = normalizedScheme(
-        config->value(QString::fromLatin1(Config::UrlScheme)));
-    customScheme_ = config->value(QString::fromLatin1(Config::CustomUrlScheme))
-                        .toString()
-                        .trimmed()
-                        .toLower();
+    // Base settings live in Config::Basic; the plain keys are read as a fallback
+    // so configurations written before the move keep working.
+    const QString schemeKey = we::config::WCoreSettings::path(Config::UrlScheme);
+    const QString aliasKey =
+        we::config::WCoreSettings::path(Config::CustomUrlScheme);
+    instanceScheme_ = normalizedScheme(config->value(
+        config->contains(schemeKey) ? schemeKey
+                                    : QString::fromLatin1(Config::UrlScheme)));
+    const QString storedAlias =
+        config->contains(aliasKey) ? aliasKey
+                                   : QString::fromLatin1(Config::CustomUrlScheme);
+    customScheme_ = config->value(storedAlias).toString().trimmed().toLower();
     // PluginSchemes is a directory whose items are scheme → plugin id; valueMap()
     // unfolds it into the same flat map that used to live in the document.
     const QVariantMap stored =
@@ -249,8 +256,9 @@ bool WUrlScheme::persistConfig() {
     we::config::WConfig *config = configDocument();
     if (!config)
         return false;
-    config->setValue(QString::fromLatin1(Config::UrlScheme), instanceScheme_);
-    config->setValue(QString::fromLatin1(Config::CustomUrlScheme),
+    config->setValue(we::config::WCoreSettings::path(Config::UrlScheme),
+                     instanceScheme_);
+    config->setValue(we::config::WCoreSettings::path(Config::CustomUrlScheme),
                      customScheme_);
     // A scheme directory entry is created or removed on the fly to mirror the
     // in-memory registry, so it stays a plain map with no schema of its own.

@@ -42,7 +42,7 @@ namespace {
 // Width of the collapsed icon rail: the icon starts at 16px, is 20px wide and
 // leaves 20px on the right, roughly symmetric with the left inset, so collapsing
 // never leaves a large empty strip on the right.
-constexpr int kBarWidth = 56;
+constexpr int kBarWidth = 60;
 constexpr int kExpandedWidth = 240;
 constexpr int kButtonHeight = 44;
 constexpr int kIconSize = 20;

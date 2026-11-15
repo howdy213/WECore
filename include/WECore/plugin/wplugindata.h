@@ -24,9 +24,9 @@
 #ifndef WPLUGINDATA_H
 #define WPLUGINDATA_H
 #include "WECore/we/webase.h"
-#define PData PluginData::getData()
+#define PData we::PluginData::getData()
 #define PClass PData->getWEClass()
-#define PPlugin PluginData::getPlugin()
+#define PPlugin we::PluginData::getPlugin()
 
 namespace we {
 class PluginDataPrivate;

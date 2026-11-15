@@ -60,8 +60,8 @@
     </message>
     <message>
         <location filename="../../../src/main.cpp" line="210"/>
-        <source>Five digit number, also the local HTTP port. The alias opens the same instance, e.g. ClassSuite://timer?mode=mini.</source>
-        <translation>5 位数字，同时作为本地 HTTP 端口；右侧别名可用 ClassSuite://... 打开同一实例，例如 ClassSuite://timer?mode=mini。</translation>
+        <source>Five digit number, also the local HTTP port. The alias opens the same instance.</source>
+        <translation>5 位数字，同时作为本地 HTTP 端口；右侧别名可用于打开同一实例。</translation>
     </message>
     <message>
         <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/utils/wshortcut.cpp" line="65"/>
@@ -1383,6 +1383,62 @@ Value: %3</source>
         <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/system/wlocalserver.cpp" line="95"/>
         <source>Invalid port %1.</source>
         <translation>端口 %1 无效。</translation>
+    </message>
+</context>
+<context>
+    <name>UrlSchemePortEditor</name>
+    <message>
+        <location filename="../src/config/urlschemeconfig.cpp" line="84"/>
+        <source>Five digits, also used as the local HTTP port of this instance. Each instance needs a different number.</source>
+        <translation>5 位数字，同时作为本实例的本地 HTTP 端口；不同实例需要不同数字。</translation>
+    </message>
+    <message>
+        <location filename="../src/config/urlschemeconfig.cpp" line="90"/>
+        <source>Alias, e.g. custom (optional)</source>
+        <translation>别名，如 custom（可留空）</translation>
+    </message>
+    <message>
+        <location filename="../src/config/urlschemeconfig.cpp" line="93"/>
+        <source>The same instance can be reached with this scheme.</source>
+        <translation>可用该协议名访问同一实例。</translation>
+    </message>
+    <message>
+        <location filename="../src/config/urlschemeconfig.cpp" line="202"/>
+        <source>Change instance scheme</source>
+        <translation>修改实例协议号</translation>
+    </message>
+    <message>
+        <location filename="../src/config/urlschemeconfig.cpp" line="204"/>
+        <source>The instance scheme will change from %1 to %2.
+
+Existing we-xxxxx:// shortcuts, links and external calls will stop working and have to be recreated with the new scheme.
+
+The change is stored as a temporary value first. Change it anyway?</source>
+        <translation>实例协议号将从 %1 改为 %2。
+
+修改后，已有的 we-xxxxx:// 快捷方式、链接和外部调用都会失效，需要按新协议号重新创建。
+
+当前修改先作为临时值保存，确定要修改吗？</translation>
+    </message>
+    <message>
+        <location filename="../src/config/urlschemeconfig.cpp" line="221"/>
+        <source>Port %1 is already in use, choose another number.</source>
+        <translation>端口 %1 已被占用，请换一个数字。</translation>
+    </message>
+    <message>
+        <location filename="../src/config/urlschemeconfig.cpp" line="224"/>
+        <source>Scheme %1 is already used by a plugin.</source>
+        <translation>协议 %1 已被插件占用。</translation>
+    </message>
+    <message>
+        <location filename="../src/config/urlschemeconfig.cpp" line="231"/>
+        <source>The scheme name may only contain letters, digits, +, - and . and must start with a letter.</source>
+        <translation>协议名只能包含字母、数字、+、-、.，且以字母开头。</translation>
+    </message>
+    <message>
+        <location filename="../src/config/urlschemeconfig.cpp" line="263"/>
+        <source>Not set</source>
+        <translation>未设置</translation>
     </message>
 </context>
 </TS>

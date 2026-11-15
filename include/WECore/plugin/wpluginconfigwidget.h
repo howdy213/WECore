@@ -80,9 +80,9 @@ public:
     WPluginTreeNode *selectedParentNode() const;
 
 signals:
-    void nodeSelected(WPluginTreeNode *node);
-    void nodeDoubleClicked(WPluginTreeNode *node);
-    void parentNodeChosen(WPluginTreeNode *node);
+    void nodeSelected(we::WPluginTreeNode *node);
+    void nodeDoubleClicked(we::WPluginTreeNode *node);
+    void parentNodeChosen(we::WPluginTreeNode *node);
 
 private slots:
     void onAddDirectory();

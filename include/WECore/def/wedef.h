@@ -80,6 +80,9 @@ constexpr auto IID = "QPlugins.WPluginManager.WPluginInterface";
 /// Application‑level configuration keys.
 namespace Config {
 constexpr auto ConfigPath = "config/config.json";
+/// Directory that holds the framework-level base settings, keeping the root
+/// itself free of direct items.
+constexpr auto Basic = "基础设置";
 constexpr auto Scale = "Scale";             ///< string(x.x)
 constexpr auto Font = "Font";               ///< string(int)
 constexpr auto DefaultMain = "DefaultMain"; ///< string(path)

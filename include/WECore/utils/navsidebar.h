@@ -62,6 +62,8 @@ protected:
     void paintEvent(QPaintEvent *event) override;
     void enterEvent(QEnterEvent *event) override;
     void leaveEvent(QEvent *event) override;
+    /// Repaints when the style or palette switches between light and dark.
+    bool event(QEvent *event) override;
 
 private:
     QSvgRenderer *m_renderer = nullptr;
@@ -112,6 +114,8 @@ signals:
 
 protected:
     void paintEvent(QPaintEvent *event) override;
+    /// Repaints when the style or palette switches between light and dark.
+    bool event(QEvent *event) override;
 
 private:
     void appendButton(const QString &svgResource, const QString &tooltip,

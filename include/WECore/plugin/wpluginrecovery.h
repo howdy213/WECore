@@ -148,6 +148,14 @@ private:
     /// Records a crash on @p plugin and updates its metadata.
     void recordCrash(WPlugin *plugin);
 
+    /// True when @p plugin is held back because required dependencies are
+    /// missing/disabled or because it sits on a dependency cycle.
+    ///
+    /// Such a failure is a configuration problem, not a crash: the backend was
+    /// never touched, so it is neither retried nor counted toward the
+    /// crash/disable prompt.
+    bool isDependencyBlocked(WPlugin *plugin) const;
+
     WPluginManager *m_manager = nullptr;
     WPluginLoader *m_loader = nullptr;
     QHash<QUuid, int> m_attempts; ///< Consecutive retries per plugin.

@@ -22,10 +22,14 @@
  */
 #include "WECore/utils/navsidebar.h"
 
+#include "WECore/style/wstyle.h"
+
+#include <QApplication>
 #include <QButtonGroup>
 #include <QCoreApplication>
 #include <QEasingCurve>
 #include <QEnterEvent>
+#include <QEvent>
 #include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -47,12 +51,52 @@ constexpr int kExpandedWidth = 240;
 constexpr int kButtonHeight = 44;
 constexpr int kIconSize = 20;
 
-const QColor kColorIdle(0x1B, 0x1B, 0x1B);
-const QColor kColorAccent(0x00, 0x78, 0xD4);
-const QColor kColorHoverBg(0xEE, 0xEE, 0xEE);
-const QColor kColorActiveBg(0xE8, 0xE8, 0xE8);
-const QColor kColorBackground(0xF9, 0xF9, 0xF9);
-const QColor kColorBorder(0xE5, 0xE5, 0xE5);
+/// Whether the surfaces around the bar are painted dark. A style that exposes a
+/// theme decides it; otherwise the application palette does, which is what a
+/// dark system style or a dark palette-based style sets.
+bool darkSurface() {
+    if (auto *style = we::style::WStyle::active()) {
+        if (style->theme().compare(QString::fromLatin1(we::style::ThemeDark),
+                                   Qt::CaseInsensitive) == 0)
+            return true;
+    }
+    return QApplication::palette().color(QPalette::Window).lightness() < 128;
+}
+
+/// Colors the bar paints with; resolved on every paint so a theme switch is
+/// picked up without having to rebuild the widgets.
+struct NavColors {
+    QColor idle;
+    QColor accent;
+    QColor hoverBg;
+    QColor activeBg;
+    QColor background;
+    QColor border;
+};
+
+NavColors navColors() {
+    if (darkSurface()) {
+        return NavColors{QColor(0xED, 0xED, 0xED), QColor(0x4C, 0xC2, 0xFF),
+                         QColor(0x2D, 0x2D, 0x2D), QColor(0x38, 0x38, 0x38),
+                         QColor(0x20, 0x20, 0x20), QColor(0x3A, 0x3A, 0x3A)};
+    }
+    return NavColors{QColor(0x1B, 0x1B, 0x1B), QColor(0x00, 0x78, 0xD4),
+                     QColor(0xEE, 0xEE, 0xEE), QColor(0xE8, 0xE8, 0xE8),
+                     QColor(0xF9, 0xF9, 0xF9), QColor(0xE5, 0xE5, 0xE5)};
+}
+
+/// The events a theme or palette switch is announced with.
+bool isThemeEvent(const QEvent *event) {
+    switch (event->type()) {
+    case QEvent::PaletteChange:
+    case QEvent::ApplicationPaletteChange:
+    case QEvent::StyleChange:
+    case QEvent::ThemeChange:
+        return true;
+    default:
+        return false;
+    }
+}
 
 } // namespace
 
@@ -85,22 +129,31 @@ void NavIconButton::leaveEvent(QEvent *event) {
     update();
 }
 
+bool NavIconButton::event(QEvent *event) {
+    const bool themeEvent = isThemeEvent(event);
+    const bool handled = QToolButton::event(event);
+    if (themeEvent)
+        update();
+    return handled;
+}
+
 void NavIconButton::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     const QRect r = rect();
     const bool withLabel = m_expanded && !m_label.isEmpty();
+    const NavColors c = navColors();
 
     // Fluent selection/hover background: a light grey rounded row with an extra
     // vertical accent bar on the left.
     if (isChecked() || underMouse()) {
         p.setPen(Qt::NoPen);
-        p.setBrush(isChecked() ? kColorActiveBg : kColorHoverBg);
+        p.setBrush(isChecked() ? c.activeBg : c.hoverBg);
         p.drawRoundedRect(r.adjusted(8, 3, -8, -3), 4, 4);
     }
     if (isChecked()) {
         p.setPen(Qt::NoPen);
-        p.setBrush(kColorAccent);
+        p.setBrush(c.accent);
         p.drawRect(QRect(r.left(), r.top() + 8, 3, r.height() - 16));
     }
 
@@ -121,7 +174,7 @@ void NavIconButton::paintEvent(QPaintEvent *) {
         QPainter tint(&pm);
         tint.setCompositionMode(QPainter::CompositionMode_SourceIn);
         tint.fillRect(QRect(0, 0, kIconSize, kIconSize),
-                      isChecked() ? kColorAccent : kColorIdle);
+                      isChecked() ? c.accent : c.idle);
     }
 
     // Icons stay left-aligned in both states, so they never jump to the centre
@@ -135,7 +188,7 @@ void NavIconButton::paintEvent(QPaintEvent *) {
         QFont f = font();
         f.setPointSizeF(10.5);
         p.setFont(f);
-        p.setPen(kColorIdle);
+        p.setPen(c.idle);
         const int textLeft = iconLeft + kIconSize + 14;
         const QRect textRect(textLeft, r.top(),
                              r.width() - textLeft - 10, r.height());
@@ -181,14 +234,15 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         const QRect r = rect();
+        const NavColors c = navColors();
         if (underMouse()) {
             p.setPen(Qt::NoPen);
-            p.setBrush(kColorHoverBg);
+            p.setBrush(c.hoverBg);
             p.drawRoundedRect(r.adjusted(8, 3, -8, -3), 4, 4);
         }
 
         // The three lines share the same 16px left guide as the navigation icons.
-        QPen pen(kColorIdle, 2.0);
+        QPen pen(c.idle, 2.0);
         pen.setCapStyle(Qt::RoundCap);
         p.setPen(pen);
         const int left = 16 + 2;
@@ -413,8 +467,24 @@ void NavSideBar::animateWidth(int target, bool switchAfter) {
 }
 
 void NavSideBar::paintEvent(QPaintEvent *) {
+    const NavColors c = navColors();
     QPainter p(this);
-    p.fillRect(rect(), kColorBackground);
-    p.setPen(kColorBorder);
+    p.fillRect(rect(), c.background);
+    p.setPen(c.border);
     p.drawLine(width() - 1, 0, width() - 1, height());
+}
+
+bool NavSideBar::event(QEvent *event) {
+    // A theme or palette switch changes the colors resolved in paintEvent(), so
+    // the whole bar (including its buttons) has to be repainted.
+    const bool themeEvent = isThemeEvent(event);
+    const bool handled = QWidget::event(event);
+    if (themeEvent) {
+        for (NavIconButton *btn : m_buttons)
+            btn->update();
+        if (m_toggle)
+            m_toggle->update();
+        update();
+    }
+    return handled;
 }

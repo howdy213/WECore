@@ -162,6 +162,23 @@ void registerBuiltinCustomTypes() {
     };
     reg.registerType(path);
 
+    // File variant of the same browse editor: uses the existing WConfigPathEditor
+    // in file mode (QFileDialog::getOpenFileName) instead of directory mode.
+    WConfigCustomType file;
+    file.typeName = QStringLiteral("file");
+    file.serialize = [](const QVariant &v) { return v.toString(); };
+    file.deserialize = [](const QVariant &v) { return v.toString(); };
+    file.defaultValue = QString();
+    file.displayString = [](const QVariant &v) { return v.toString(); };
+    file.editorFactory = [](QWidget *parent, WCustomEditorInterface **out) {
+        WConfigPathEditor *editor = new WConfigPathEditor(parent);
+        editor->setDirectoryMode(false);
+        if (out)
+            *out = editor;
+        return static_cast<QWidget *>(editor);
+    };
+    reg.registerType(file);
+
     WConfigCustomType color;
     color.typeName = QStringLiteral("color");
     color.serialize = [](const QVariant &v) { return v.toString(); };

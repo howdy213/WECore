@@ -99,6 +99,26 @@
         <source>A shortcut path and a valid URL are required.</source>
         <translation>需要提供快捷方式路径和有效的 URL。</translation>
     </message>
+    <message>
+        <location filename="../src/config/WCoreSettings.cpp" line="195"/>
+        <source>URL scheme</source>
+        <translation>URL 协议</translation>
+    </message>
+    <message>
+        <location filename="../src/config/WCoreSettings.cpp" line="216"/>
+        <source>The new URL scheme is active now.</source>
+        <translation>新的 URL 协议已即时生效。</translation>
+    </message>
+    <message>
+        <location filename="../src/config/WCoreSettings.cpp" line="211"/>
+        <source>Instance scheme: %1</source>
+        <translation>实例协议号：%1</translation>
+    </message>
+    <message>
+        <location filename="../src/config/WCoreSettings.cpp" line="214"/>
+        <source>Alias: %1</source>
+        <translation>协议别名：%1</translation>
+    </message>
 </context>
 <context>
     <name>WConfigFileStorage</name>

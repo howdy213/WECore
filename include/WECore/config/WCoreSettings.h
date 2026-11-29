@@ -67,6 +67,14 @@ public:
 
     /// Re-reads the Style section of @p config and applies it to the application.
     static void applyStyle(WConfig *config);
+
+    /// Applies the instance URL scheme and the alias stored in @p config to the
+    /// running URL dispatcher, so a change made in a settings page takes effect
+    /// without a restart. Confirms the new values in a message box owned by
+    /// @p parent and reports (then reverts) a value that cannot be used.
+    /// Returns false when something had to be reverted.
+    static bool applyUrlSchemeSettings(WConfig *config,
+                                       QWidget *parent = nullptr);
 };
 
 } // namespace we::config

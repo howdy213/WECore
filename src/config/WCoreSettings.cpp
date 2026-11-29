@@ -55,12 +55,19 @@ void WCoreSettings::buildTemplate(WConfigTemplate &root) {
             .property(Property::RestartRequired));
     root.addDouble(
         QString::fromUtf8(Config::Basic), Config::Scale,
-        WConfigItemInfo().defaultValue(1.0).decimalPlaces(1).displayName(
-            QObject::tr("Scale")));
+        WConfigItemInfo()
+            .defaultValue(1.0)
+            .decimalPlaces(1)
+            .displayName(QObject::tr("Scale"))
+            .description(QObject::tr("Takes effect after a restart"))
+            .property(Property::RestartRequired));
     root.addInt(
         QString::fromUtf8(Config::Basic), Config::Font,
-        WConfigItemInfo().defaultValue(96).displayName(
-            QObject::tr("Font scaling")));
+        WConfigItemInfo()
+            .defaultValue(96)
+            .displayName(QObject::tr("Font scaling"))
+            .description(QObject::tr("Takes effect after a restart"))
+            .property(Property::RestartRequired));
     // WStyle supplies the "Style" section template; it holds no config itself.
     style::WStyle::buildTemplate(root, Config::Style);
 }

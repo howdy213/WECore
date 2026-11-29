@@ -46,6 +46,10 @@ class QUrl;
 
 namespace we {
 
+namespace config {
+class WConfig;
+}
+
 /**
  * @brief Registers and dispatches the custom URL protocols of the application.
  *
@@ -129,6 +133,17 @@ public:
     static bool isPortAvailable(int port);
     /// Whether @p scheme follows the generic URL scheme syntax (RFC 3986).
     static bool isValidSchemeName(const QString &scheme);
+
+    /**
+     * @brief Resolves the instance scheme stored in @p config, in the exact
+     *        shape "we-<digits>" that the running instance listens under.
+     *
+     * Shared by WUrlScheme itself and by callers such as the single instance
+     * guard that need the same key without having a WUrlScheme object yet. A
+     * bare number stored for the custom-typed entry is prefixed back; a missing
+     * or unparsable value yields an empty string.
+     */
+    static QString instanceSchemeFromConfig(we::config::WConfig *config);
 
     /// Registers @p scheme with the operating system, pointing at this program.
     static bool registerWithSystem(const QString &scheme,

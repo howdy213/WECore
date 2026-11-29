@@ -46,6 +46,11 @@ inline constexpr auto kTopicCollect = "we.ui.pages.collect";
 /// Metadata key: page title (QString).
 inline constexpr auto kMetaTitle = "title";
 
+/// Metadata key: friendly, ASCII-only URL key for this page (QString,
+/// optional). Shells use it to build readable routes such as
+/// `we-12345://suite?key=fastgh` instead of falling back to the provider UUID.
+inline constexpr auto kMetaKey = "key";
+
 /// Metadata key: page icon (QIcon, optional).
 inline constexpr auto kMetaIcon = "icon";
 

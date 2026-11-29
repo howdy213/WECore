@@ -88,10 +88,17 @@ int portOfScheme(const QString &scheme) {
 }
 
 /// Registry command registered for @p scheme, or an empty string.
+/// QSettings maps both "." and "Default" onto the default value of the key, so
+/// the literal name an older build may have written is read as a fallback.
 QString registrationFor(const QString &scheme) {
 #ifdef Q_OS_WIN
     QSettings settings(QString::fromLatin1(kRegistryClasses),
                        QSettings::NativeFormat);
+    const QString command =
+        settings.value(scheme + QStringLiteral("/shell/open/command/."))
+            .toString();
+    if (!command.isEmpty())
+        return command;
     return settings
         .value(scheme + QStringLiteral("/shell/open/command/Default"))
         .toString();
@@ -156,6 +163,21 @@ bool WUrlScheme::isValidInstanceScheme(const QString &scheme) {
     return number >= kSchemeNumberMin && number <= kSchemeNumberMax;
 }
 
+QString WUrlScheme::instanceSchemeFromConfig(we::config::WConfig *config) {
+    if (!config)
+        return QString();
+    // Base settings live in Config::Basic; the plain keys are read as a fallback
+    // so configurations written before the move keep working. Both WUrlScheme
+    // itself and the single instance guard go through here, so the name the
+    // running instance listens under and the name a second launch forwards to
+    // can never drift apart again.
+    const QString schemeKey = we::config::WCoreSettings::path(Config::UrlScheme);
+    const QString storedKey =
+        config->contains(schemeKey) ? schemeKey
+                                    : QString::fromLatin1(Config::UrlScheme);
+    return normalizedScheme(config->value(storedKey));
+}
+
 QString WUrlScheme::registrationCommand() {
     const QString exe =
         QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
@@ -173,12 +195,14 @@ bool WUrlScheme::registerWithSystem(const QString &scheme, QString *error) {
     }
     QSettings settings(QString::fromLatin1(kRegistryClasses),
                        QSettings::NativeFormat);
-    settings.setValue(scheme + QStringLiteral("/Default"),
+    // "." addresses the default value of the key, which is the one Windows reads
+    // for a protocol handler.
+    settings.setValue(scheme + QStringLiteral("/."),
                       tr("URL:WE Protocol"));
     // An empty "URL Protocol" value is what tells Windows this is a protocol
     // handler rather than a file type.
     settings.setValue(scheme + QStringLiteral("/URL Protocol"), QString());
-    settings.setValue(scheme + QStringLiteral("/shell/open/command/Default"),
+    settings.setValue(scheme + QStringLiteral("/shell/open/command/."),
                       registrationCommand());
     settings.sync();
     if (settings.status() != QSettings::NoError) {
@@ -218,6 +242,8 @@ bool WUrlScheme::isRegisteredWithSystem(const QString &scheme) {
     QSettings settings(QString::fromLatin1(kRegistryClasses),
                        QSettings::NativeFormat);
     return settings.contains(scheme +
+                             QStringLiteral("/shell/open/command/.")) ||
+           settings.contains(scheme +
                              QStringLiteral("/shell/open/command/Default"));
 #else
     Q_UNUSED(scheme);
@@ -232,14 +258,11 @@ void WUrlScheme::readFromConfig() {
     we::config::WConfig *config = configDocument();
     if (!config)
         return;
-    // Base settings live in Config::Basic; the plain keys are read as a fallback
-    // so configurations written before the move keep working.
-    const QString schemeKey = we::config::WCoreSettings::path(Config::UrlScheme);
+    // Parse through the shared helper so the value seen here is byte for byte
+    // the one claimSingleInstance() forwards to.
+    instanceScheme_ = WUrlScheme::instanceSchemeFromConfig(config);
     const QString aliasKey =
         we::config::WCoreSettings::path(Config::CustomUrlScheme);
-    instanceScheme_ = normalizedScheme(config->value(
-        config->contains(schemeKey) ? schemeKey
-                                    : QString::fromLatin1(Config::UrlScheme)));
     const QString storedAlias =
         config->contains(aliasKey) ? aliasKey
                                    : QString::fromLatin1(Config::CustomUrlScheme);

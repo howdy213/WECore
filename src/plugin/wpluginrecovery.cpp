@@ -57,7 +57,9 @@ QVector<QUuid> WPluginRecovery::detectStartupCrashes() {
         emit crashDetected(id, count);
         // From the second consecutive crash on, ask the host whether the
         // plugin should be parked so it cannot crash the next run as well.
-        if (count >= kDisableThreshold) {
+        // A plugin blocked by unsatisfied dependencies never loaded its
+        // backend, so it must not surface the crash/disable prompt.
+        if (count >= kDisableThreshold && !isDependencyBlocked(plugin)) {
             bool disable = false;
             if (m_confirm)
                 disable = m_confirm(plugin->name(), count);
@@ -99,6 +101,14 @@ void WPluginRecovery::recordCrash(WPlugin *plugin) {
     plugin->persistMetaData();
 }
 
+bool WPluginRecovery::isDependencyBlocked(WPlugin *plugin) const {
+    if (!m_manager || !plugin)
+        return false;
+    if (!m_manager->missingDependencies(plugin).isEmpty())
+        return true;
+    return m_manager->dependencyCycles().contains(plugin->localUuid());
+}
+
 void WPluginRecovery::onPluginStateChanged(const QUuid &id, PluginState state) {
     if (!m_manager)
         return;
@@ -108,8 +118,15 @@ void WPluginRecovery::onPluginStateChanged(const QUuid &id, PluginState state) {
         m_attempts.remove(id);
         return;
     }
-    if (state == PluginState::Error)
+    if (state == PluginState::Error) {
+        // Missing dependencies / dependency cycles leave the plugin in Error
+        // without ever loading its backend. Retrying would only fail again and
+        // eventually raise a misleading crash/disable prompt, so let it wait.
+        if (WPlugin *plugin = m_manager->getPluginById(id);
+            plugin && isDependencyBlocked(plugin))
+            return;
         scheduleRetry(id);
+    }
 }
 
 void WPluginRecovery::scheduleRetry(const QUuid &id) {
@@ -120,6 +137,10 @@ void WPluginRecovery::scheduleRetry(const QUuid &id) {
 
     WPlugin *plugin = m_manager->getPluginById(id);
     if (!plugin || !m_manager->isPluginEnabled(plugin))
+        return;
+    // Never retry (or eventually count as a crash) a plugin that is merely
+    // waiting for its dependencies.
+    if (isDependencyBlocked(plugin))
         return;
 
     const int attempt = m_attempts.value(id, 0);

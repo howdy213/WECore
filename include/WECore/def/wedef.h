@@ -82,7 +82,7 @@ namespace Config {
 constexpr auto ConfigPath = "config/config.json";
 /// Directory that holds the framework-level base settings, keeping the root
 /// itself free of direct items.
-constexpr auto Basic = "基础设置";
+constexpr auto Basic = "Basic";
 constexpr auto Scale = "Scale";             ///< string(x.x)
 constexpr auto Font = "Font";               ///< string(int)
 constexpr auto DefaultMain = "DefaultMain"; ///< string(path)
@@ -123,6 +123,14 @@ constexpr auto DirConfig = "config"; ///< configuration data
 constexpr auto DirResource =
     "resource"; ///< static resources the plugin depends on at runtime
 } // namespace Package
+
+/// Instance identity keys stored together with the plugin's business
+/// configuration in `<module>/data/<localUuid>/config.json`, so moving the whole
+/// installation keeps the instance mapping.
+namespace Instance {
+constexpr auto ConfigPathRel =
+    "ConfigPathRel"; ///< string(path); descriptor, relative to the exe
+} // namespace Instance
 
 /// Bundle manifest keys. A bundle is the archive WPluginPackager writes: it
 /// carries a manifest describing every package and plugin it contains, so an

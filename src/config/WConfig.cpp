@@ -28,6 +28,7 @@
 #include "WECore/config/WConfigViewer.h"
 #include <QDebug>
 #include <QStringList>
+#include <functional>
 
 namespace we::config {
 
@@ -516,6 +517,29 @@ bool WConfig::save() {
         m_lastSaveErrors << tr("No storage backend is configured");
         return false;
     }
+    // Collect the items whose temporary value differs from the persisted one: these
+    // are the edits this save commits. They must be gathered before the sync below,
+    // otherwise modified() would already be false.
+    QList<WConfigDataBase *> committed;
+    std::function<void(WConfigViewer *)> collectCommitted =
+        [&collectCommitted, &committed](WConfigViewer *viewer) {
+            if (!viewer)
+                return;
+            for (WConfigDataBase *data : viewer->allConfigData()) {
+                if (!data)
+                    continue;
+                if (data->modified())
+                    committed.append(data);
+                data->forEachChild([&committed](WConfigDataBase *child) {
+                    if (child && child->modified())
+                        committed.append(child);
+                });
+            }
+            for (WConfigViewer *child : viewer->children())
+                collectCommitted(child);
+        };
+    collectCommitted(m_document->root());
+
     // Only this config's own tree is written here; self-storing mounted subtrees
     // are excluded by the storage backend and saved by their own config below.
     if (!m_storage->save(m_document, m_lastSaveErrors, excludedMountRoots())) {
@@ -523,6 +547,13 @@ bool WConfig::save() {
     }
     m_document->syncToAllPersistent();
     m_hasRestartRequiredChanges = false;
+
+    // Saving promotes the edited temporary values to persistent ones, i.e. the
+    // configuration actually takes effect now. Notify listeners so plugins that
+    // cache settings refresh without waiting for a restart. Emitted after the sync
+    // so value()/valueAs() already return the committed values.
+    for (WConfigDataBase *data : committed)
+        emitConfigChanged(data);
 
     bool ok = true;
     for (const QPointer<WConfig> &sub : m_subConfigs) {

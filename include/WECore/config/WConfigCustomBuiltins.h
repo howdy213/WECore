@@ -96,8 +96,25 @@ private:
     QLabel *m_label = nullptr;
 };
 
-// Registers the built-in custom types (such as "path", "color" and "label").
-// Called on first use of the registry instance().
+// Container-only editor: an empty host widget with a vertical layout. It creates
+// no child widget and holds no value; the caller retrieves it through
+// WConfigEditorCustom::editorWidget() (or WConfigItemWidget::editorWidget()) and
+// adds its own content. Items using it are never persisted.
+class WE_EXPORT WConfigDisplayEditor : public QWidget, public WCustomEditorInterface {
+    Q_OBJECT
+public:
+    explicit WConfigDisplayEditor(QWidget *parent = nullptr);
+
+    QVariant editValue() const override;           // Always invalid; nothing is stored
+    void setEditValue(const QVariant &v) override; // No-op
+
+signals:
+    // Declared only to satisfy the editor contract; never emitted.
+    void valueEdited();
+};
+
+// Registers the built-in custom types (such as "path", "color", "label" and
+// "display"). Called on first use of the registry instance().
 WE_EXPORT void registerBuiltinCustomTypes();
 
 } // namespace we::config

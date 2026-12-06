@@ -228,8 +228,9 @@ public:
     QString instanceConfigPath() const;
 
     /// Merges the persisted instance configuration (instanceConfigPath()) into
-    /// the metadata. Location-derived keys (Path/ConfigPath/DataPath/File) from
-    /// the descriptor of the current installation win. False if no file exists.
+    /// the metadata. Location-derived keys (Path/ConfigPath/DataPath/ConfigPathRel)
+    /// and identity keys (Uuid/LocalUuid) from the current descriptor win. False
+    /// if no file exists.
     bool loadInstanceConfig();
 
     /// Absolute storage root of the package this plugin belongs to. Empty when

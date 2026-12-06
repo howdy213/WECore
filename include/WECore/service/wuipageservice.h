@@ -74,6 +74,12 @@ inline constexpr auto kMetaSidebar = "sidebar";
 /// (QString, optional). Falls back to a shell default when absent.
 inline constexpr auto kMetaSidebarIcon = "sidebarIcon";
 
+/// Metadata key: mount this sidebar page in the bar's footer group instead of
+/// its main group (bool, optional, default false). Implies kMetaSidebar. Shells
+/// that support a sidebar footer put such pages next to the fixed items (for
+/// example "settings"), so the bar may show several footer entries.
+inline constexpr auto kMetaSidebarFooter = "sidebarFooter";
+
 } // namespace we::uipages
 
 #endif // WUIPAGESERVICE_H

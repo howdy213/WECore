@@ -54,6 +54,9 @@ public:
     // Caller-driven refresh: read the value from m_data back into the widget
     // (default no-op).
     virtual void refreshFromData();
+    // Widget produced by a custom editor. For a container-only type (e.g.
+    // "display") this is the empty host the caller fills; nullptr otherwise.
+    virtual QWidget *editorWidget() const;
 
 signals:
     void valueChanged(); // Emitted when the user modifies the editor value.

@@ -56,7 +56,20 @@ bool customTypeSuppressesButtons(const WConfigDataBase *data) {
         return false;
     const WConfigCustomType *t =
         WConfigCustomTypeRegistry::instance().type(custom->typeName());
-    return t && t->suppressEditButtons;
+    return t && (t->suppressEditButtons || t->containerOnly);
+}
+
+// A container-only custom type ("display") renders as a bare host widget: no
+// title, no description and no buttons; the caller fills it afterwards.
+bool customTypeIsContainer(const WConfigDataBase *data) {
+    if (!data || data->type() != DataType::Custom)
+        return false;
+    const auto *custom = dynamic_cast<const WConfigDataCustom *>(data);
+    if (!custom)
+        return false;
+    const WConfigCustomType *t =
+        WConfigCustomTypeRegistry::instance().type(custom->typeName());
+    return t && t->containerOnly;
 }
 } // namespace
 
@@ -72,8 +85,9 @@ WConfigItemWidget::WConfigItemWidget(WConfigDataBase *data,
 
     const bool isFull = (style == WConfigItemWidgetStyle::Full);
     const bool isInline = (style == WConfigItemWidgetStyle::Inline);
+    const bool containerOnly = customTypeIsContainer(data);
 
-    if (isFull) {
+    if (isFull && !containerOnly) {
         // Title row: name + reset + undo buttons.
         QHBoxLayout *titleLayout = new QHBoxLayout();
         titleLayout->setSpacing(Layout::RowSpacing);
@@ -116,7 +130,14 @@ WConfigItemWidget::WConfigItemWidget(WConfigDataBase *data,
                 &WConfigItemWidget::updateUndoVisibility);
     }
 
-    if (isFull) {
+    if (containerOnly) {
+        // Bare container: no title, description or buttons, just the host widget
+        // filling the row so the caller-supplied content gets the full width.
+        if (m_editor) {
+            mainLayout->setContentsMargins(0, 0, 0, 0);
+            mainLayout->addWidget(m_editor);
+        }
+    } else if (isFull) {
         if (m_editor)
             mainLayout->addWidget(m_editor);
     } else if (isInline) {

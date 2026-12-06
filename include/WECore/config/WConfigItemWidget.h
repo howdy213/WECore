@@ -60,6 +60,11 @@ public:
     QLabel *titleWidget() const { return m_nameLabel; }
     WConfigEditorBase *valueEditor() const { return m_editor; }
     QLabel *descriptionWidget() const { return m_descLabel; }
+    // Container widget of a container-only custom item ("display"), or nullptr
+    // when the item is an ordinary editor. Add content to this widget's layout.
+    QWidget *editorWidget() const {
+        return m_editor ? m_editor->editorWidget() : nullptr;
+    }
 
     // Visibility control (used to suppress title/description in merged groups).
     void setShowTitle(bool show);

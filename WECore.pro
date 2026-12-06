@@ -105,6 +105,7 @@ HEADERS += \
     include/WECore/style/wqssstyle.h \
     include/WECore/style/wskystyle.h \
     include/WECore/system/winstanceguard.h \
+    include/WECore/system/wautostart.h \
     include/WECore/system/wlocalserver.h \
     include/WECore/system/wurlscheme.h \
     include/WECore/we/we.h \
@@ -172,6 +173,7 @@ SOURCES += \
     src/style/wqssstyle.cpp \
     src/style/wskystyle.cpp \
     src/system/winstanceguard.cpp \
+    src/system/wautostart.cpp \
     src/system/wlocalserver.cpp \
     src/system/wurlscheme.cpp \
     src/we/we.cpp \

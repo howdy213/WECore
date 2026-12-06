@@ -25,6 +25,7 @@
  */
 
 #include <QDebug>
+#include <QDir>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -578,9 +579,14 @@ bool WPlugin::loadInstanceConfig() {
     // keys; everything else is state persisted by the previous run.
     static const QStringList locationKeys = {
         Plugin::Path, Plugin::ConfigPath, Package::DataPath,
-        Plugin::RelativePath};
+        Plugin::RelativePath, Instance::ConfigPathRel};
+    // Identity keys are authoritative from the current descriptor/embedded
+    // metadata. Restoring them from a previous run would let one stale record
+    // turn the plugin into a different plugin and break instance matching.
+    static const QStringList identityKeys = {Plugin::Uuid, Plugin::LocalUuid};
     for (auto it = obj.begin(); it != obj.end(); ++it) {
-        if (locationKeys.contains(it.key()))
+        if (locationKeys.contains(it.key()) ||
+            identityKeys.contains(it.key()))
             continue;
         d->doc.setValue(it.key(), it.value().toVariant());
     }

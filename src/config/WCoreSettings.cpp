@@ -27,11 +27,13 @@
 #include "WECore/config/WConfigTemplate.h"
 #include "WECore/config/WConfigWidget.h"
 #include "WECore/style/wstyle.h"
+#include "WECore/system/wautostart.h"
 #include "WECore/we/we.h"
 #include "WECore/we/webase.h"
 #include "WECore/we/weclass.h"
 
 #include <QDialog>
+#include <QMessageBox>
 #include <QObject>
 #include <QVariantMap>
 
@@ -39,12 +41,24 @@ namespace we::config {
 
 using namespace we::Consts;
 
+namespace {
+constexpr auto kAutoStartDir = "AutoStart";
+constexpr auto kAutoStartModeKey = "Mode";
+} // namespace
+
 QString WCoreSettings::path(const char *key) {
     return QString::fromUtf8(Config::Basic) + QLatin1Char('/') +
            QString::fromLatin1(key);
 }
 
 void WCoreSettings::buildTemplate(WConfigTemplate &root) {
+    // The Basic section is shared verbatim by the host settings and by any
+    // plugin that runs on its own, so both show the same, complete set.
+    root.addString(
+        QString::fromUtf8(Config::Basic), Config::DefaultMain,
+        WConfigItemInfo()
+            .defaultValue(QString())
+            .displayName(QObject::tr("Local id of the main widget")));
     root.addSelect(
         QString::fromUtf8(Config::Basic), Config::Language,
         WConfigItemInfo()
@@ -68,8 +82,40 @@ void WCoreSettings::buildTemplate(WConfigTemplate &root) {
             .displayName(QObject::tr("Font scaling"))
             .description(QObject::tr("Takes effect after a restart"))
             .property(Property::RestartRequired));
+    root.addCustom(
+        QString::fromUtf8(Config::Basic), Config::UrlScheme,
+        WConfigItemInfo()
+            .displayName(QObject::tr("Instance URL scheme / alias"))
+            .description(QObject::tr(
+                "Five digit number, also the local HTTP port. The alias opens "
+                "the same instance."))
+            .defaultItem(QStringLiteral("we-url-port"))
+            .defaultValue(0));
+    // Directory titles are translated here so the tree is localized even though
+    // the path segments stay stable in the stored configuration.
+    root.setViewerMeta(QString::fromUtf8(Config::Basic), QObject::tr("Basic"),
+                       QObject::tr("General application settings"));
     // WStyle supplies the "Style" section template; it holds no config itself.
     style::WStyle::buildTemplate(root, Config::Style);
+
+    // Start-at-login: a stable English value is stored; the task itself is
+    // created by WAutostart when the settings are saved.
+    root.addSelect(
+        QString::fromLatin1(kAutoStartDir), kAutoStartModeKey,
+        WConfigItemInfo()
+            .defaultValue(QStringLiteral("Off"))
+            .displayName(QObject::tr("Start at login"))
+            .description(QObject::tr(
+                "Registers this program in Windows Task Scheduler so it starts "
+                "when the user logs on. \"Administrator\" runs it elevated and "
+                "asks for consent when the setting is applied."))
+            .options(QStringList() << QStringLiteral("Off")
+                                   << QStringLiteral("User")
+                                   << QStringLiteral("Administrator")));
+    root.setViewerMeta(QString::fromLatin1(kAutoStartDir),
+                       QObject::tr("Auto start"),
+                       QObject::tr("Controls whether the program starts when "
+                                   "the user logs on"));
 }
 
 QDialog *WCoreSettings::createDialog(QWidget *parent) {
@@ -118,8 +164,26 @@ void WCoreSettings::syncToHost(WConfig *source) {
         configManager->setValue(
             QString::fromLatin1(Config::Style) + QLatin1Char('/') + it.key(),
             it.value());
+
+    // A plugin started on its own also builds the AutoStart section. Copy it to
+    // the host configuration and refresh the scheduled task only when it changed,
+    // so saving unrelated settings never re-triggers elevation.
+    const QString autoStartPath = QString::fromLatin1(kAutoStartDir) +
+                                  QLatin1Char('/') +
+                                  QString::fromLatin1(kAutoStartModeKey);
+    const QVariant sourceAutoStart = source->value(autoStartPath);
+    const QString previousAutoStart =
+        configManager->value(autoStartPath, QStringLiteral("Off")).toString();
+    if (sourceAutoStart.isValid())
+        configManager->setValue(autoStartPath, sourceAutoStart);
+
     configManager->save();
     applyStyle(configManager);
+
+    if (sourceAutoStart.isValid() &&
+        configManager->value(autoStartPath, QStringLiteral("Off")).toString() !=
+            previousAutoStart)
+        applyAutoStart(configManager);
 }
 
 void WCoreSettings::applyStyle(WConfig *config) {
@@ -139,6 +203,29 @@ void WCoreSettings::applyStyle(WConfig *config) {
         style = style::WStyle::create(QString::fromLatin1(style::StyleDefault));
     if (style)
         style->applyFromValues(values);
+}
+
+bool WCoreSettings::applyAutoStart(WConfig *config, QWidget *parent) {
+    if (!config)
+        return false;
+
+    const QString path = QString::fromLatin1(kAutoStartDir) + QLatin1Char('/') +
+                         QString::fromLatin1(kAutoStartModeKey);
+    const QString previous = config->value(path, QStringLiteral("Off")).toString();
+    const WAutostart::Mode mode = WAutostart::modeFromString(previous);
+
+    QString error;
+    if (WAutostart::apply(mode, &error))
+        return true;
+
+    QMessageBox::warning(parent, QObject::tr("Start at login"), error);
+    // Keep the stored value consistent with the task that is actually registered:
+    // restore the previous choice (None when the task does not exist).
+    const QString fallback =
+        WAutostart::taskExists() ? previous : QStringLiteral("Off");
+    config->setValue(path, fallback);
+    config->save();
+    return false;
 }
 
 } // namespace we::config

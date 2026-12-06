@@ -4,6 +4,50 @@
 <context>
     <name>QObject</name>
     <message>
+        <source>Start at login</source>
+        <translation>开机自启</translation>
+    </message>
+    <message>
+        <source>Registers this program in Windows Task Scheduler so it starts when the user logs on. &quot;Administrator&quot; runs it elevated and asks for consent when the setting is applied.</source>
+        <translation>使用 Windows 任务计划程序在用户登录时启动本程序。选择「管理员」会以最高权限运行，应用设置时需授权。</translation>
+    </message>
+    <message>
+        <source>Administrator authorization canceled.</source>
+        <translation>已取消管理员授权。</translation>
+    </message>
+    <message>
+        <source>Cannot start Task Scheduler (error %1).</source>
+        <translation>无法启动任务计划程序（错误 %1）。</translation>
+    </message>
+    <message>
+        <source>Cannot delete the scheduled task (exit code %1).</source>
+        <translation>删除计划任务失败（退出码 %1）。</translation>
+    </message>
+    <message>
+        <source>Cannot create the scheduled task (exit code %1).</source>
+        <translation>创建计划任务失败（退出码 %1）。</translation>
+    </message>
+    <message>
+        <source>Start at login is only supported on Windows.</source>
+        <translation>开机自启仅支持 Windows。</translation>
+    </message>
+    <message>
+        <source>Basic</source>
+        <translation>基础设置</translation>
+    </message>
+    <message>
+        <source>General application settings</source>
+        <translation>应用的通用设置</translation>
+    </message>
+    <message>
+        <source>Auto start</source>
+        <translation>开机启动</translation>
+    </message>
+    <message>
+        <source>Controls whether the program starts when the user logs on</source>
+        <translation>控制程序是否在用户登录时自动启动</translation>
+    </message>
+    <message>
         <location filename="../src/service/wserviceproxy.cpp" line="76"/>
         <source>Service proxy has no event bus or registry</source>
         <translation>服务代理缺少事件总线或注册表</translation>

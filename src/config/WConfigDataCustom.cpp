@@ -89,12 +89,21 @@ bool WConfigDataCustom::setPersistent(const QVariant &val, bool emitSignal) {
 }
 
 bool WConfigDataCustom::modified() const {
+    if (const WConfigCustomType *t = typeFor(m_typeName)) {
+        if (!t->persistable)
+            return false; // nothing is stored, so it can never be "modified"
+    }
     return !valuesEqual(toVariant(), m_saved, typeFor(m_typeName));
 }
 
 QVariant WConfigDataCustom::toVariant() const {
-    if (const WConfigCustomType *t = typeFor(m_typeName))
+    if (const WConfigCustomType *t = typeFor(m_typeName)) {
+        // A non-persistable custom item (e.g. the container-only "display" type)
+        // yields an invalid value so the document drops it when writing.
+        if (!t->persistable)
+            return QVariant();
         return t->serialize(m_value);
+    }
     return m_value;
 }
 

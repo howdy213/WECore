@@ -360,7 +360,11 @@ QVariant WConfigDocument::saveToVariant(WConfigViewer *viewer,
         // A self-storing mount's items are written by its own sub-config.
         if (excluded.contains(mountOwner(data)))
             continue;
-        map[data->key()] = data->toVariant();
+        // Non-persistable items (container-only display) carry no value.
+        const QVariant value = data->toVariant();
+        if (!value.isValid())
+            continue;
+        map[data->key()] = value;
     }
     for (WConfigViewer *child : viewer->children()) {
         // A self-storing mounted subtree is written by its own sub-config.

@@ -58,6 +58,14 @@ struct WE_EXPORT WConfigCustomType {
     // Display-only editors (e.g. "label") set this: the item is rendered without
     // the reset-to-default and undo buttons, since there is nothing to edit.
     bool suppressEditButtons = false;
+    // Container-only editors (e.g. "display") render as an empty host widget: the
+    // item widget shows neither title, description nor buttons, and the caller is
+    // expected to fill the container through the editor's editorWidget().
+    bool containerOnly = false;
+    // Whether the item participates in persistence. A container-only editor has
+    // nothing to store, so it sets this to false: the item is skipped when the
+    // document is written and never appears in the configuration file.
+    bool persistable = true;
     // Creates the editor widget and returns its WCustomEditorInterface* through "out" (may be the same object).
     std::function<QWidget *(QWidget *parent, WCustomEditorInterface **out)> editorFactory;
 };

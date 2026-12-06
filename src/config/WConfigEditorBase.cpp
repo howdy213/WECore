@@ -33,6 +33,7 @@ void WConfigEditorBase::setConfigData(WConfigDataBase* data) { if (data && data-
 WConfigDataBase* WConfigEditorBase::configData() { return m_data; }
 void WConfigEditorBase::createEditor() {}
 void WConfigEditorBase::refreshFromData() {}
+QWidget *WConfigEditorBase::editorWidget() const { return nullptr; }
 
 QWidget *NoEditColumnDelegate::createEditor(QWidget *parent, const QStyleOptionViewItem &option, const QModelIndex &index) const {
     if (index.column() == 0)

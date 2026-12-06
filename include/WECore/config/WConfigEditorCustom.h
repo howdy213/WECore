@@ -38,6 +38,7 @@ public:
     void setConfigData(WConfigDataBase *data) override;  // Builds the factory widget on first call
     WConfigDataBase *configData() override;
     void refreshFromData() override;                     // Pushes data into the factory widget
+    QWidget *editorWidget() const override { return m_customWidget; }
 
 private slots:
     void onCustomValueEdited();

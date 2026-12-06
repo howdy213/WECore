@@ -101,11 +101,68 @@ WPluginManager::~WPluginManager() = default;
 
 // Plugin registration
 
+namespace {
+
+/// Identity carried by one instance folder (`<data root>/<uuid>/config.json`).
+struct InstanceIdentity {
+    QString uuid;          ///< plugin's fixed UUID (may be empty for orphans)
+    QString configPath;    ///< descriptor path as stored (may be stale)
+    QString configPathRel; ///< descriptor path relative to the exe
+};
+
+/// Normalises a path for comparison: cleaned, forward slashes and, on Windows,
+/// case-folded because the file system is case-insensitive there.
+QString normalizedPath(const QString &path) {
+    if (path.isEmpty())
+        return {};
+    QString p = QDir::cleanPath(path);
+    p.replace(QLatin1Char('\\'), QLatin1Char('/'));
+#ifdef Q_OS_WIN
+    p = p.toLower();
+#endif
+    return p;
+}
+
+/// Reads the identity of @p folder from its config.json. The same file holds the
+/// plugin's business configuration; identity keys are read-only here.
+bool readInstanceIdentity(const QFileInfo &folder, InstanceIdentity *out) {
+    const QString dir = folder.absoluteFilePath();
+
+    QFile configFile(QDir(dir).filePath(QString::fromLatin1(Package::ConfigFile)));
+    if (!configFile.open(QIODevice::ReadOnly | QIODevice::Text))
+        return false;
+    const QJsonObject cfg =
+        QJsonDocument::fromJson(configFile.readAll()).object();
+    configFile.close();
+    if (cfg.isEmpty())
+        return false;
+
+    out->uuid = cfg.value(Plugin::Uuid).toString();
+    out->configPath = cfg.value(Plugin::ConfigPath).toString();
+    out->configPathRel = cfg.value(Instance::ConfigPathRel).toString();
+    if (out->uuid.isEmpty() && out->configPath.isEmpty() &&
+        out->configPathRel.isEmpty())
+        return false;
+    return true;
+}
+
+/// Returns the last @p count non-empty segments of a normalised path.
+QStringList pathTail(const QString &path, int count) {
+    QStringList parts = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    return parts.mid(qMax(0, parts.size() - count));
+}
+
+} // namespace
+
 /// Finds the instance UUID already assigned to @p plugin by a previous run.
 ///
-/// The plugins folder is read-only, so the assignment lives in
-/// `<module>/data/<local uuid>/config.json`. That file is matched by the
-/// plugin's fixed UUID, falling back to the descriptor path it was created from.
+/// Instance identity is the descriptor location, never the plugin's fixed UUID
+/// alone: the same plugin may have several instances on disk. Matching order:
+///   1. ConfigPathRel (descriptor relative to the exe) - survives moving the tree;
+///   2. ConfigPath (absolute descriptor path);
+///   3. unique two-segment path suffix as a last resort.
+/// The fixed UUID only filters candidate folders to those belonging to the same
+/// plugin, so two instances of one plugin are never merged.
 static QUuid findExistingLocalUuid(const WPlugin *plugin) {
     if (!plugin)
         return QUuid();
@@ -116,6 +173,21 @@ static QUuid findExistingLocalUuid(const WPlugin *plugin) {
 
     const QUuid pluginUuid = plugin->uuid();
     const QString descriptor = plugin->configPath();
+    const QString exeFolder = WPath().getModuleFolder();
+    const QString descriptorRel =
+        descriptor.isEmpty()
+            ? QString()
+            : normalizedPath(QDir(exeFolder).relativeFilePath(descriptor));
+    const QString descriptorAbs = normalizedPath(descriptor);
+
+    struct Candidate {
+        QUuid id;
+        QString rel;
+        QString path;
+        QDateTime modified;
+    };
+    QVector<Candidate> candidates;
+
     const QFileInfoList folders =
         dataRoot.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
     for (const QFileInfo &folder : folders) {
@@ -123,23 +195,86 @@ static QUuid findExistingLocalUuid(const WPlugin *plugin) {
         if (id.isNull())
             continue;
 
-        QFile file(QDir(folder.absoluteFilePath()).filePath(
-            QString::fromLatin1(Package::ConfigFile)));
-        if (!file.open(QIODevice::ReadOnly | QIODevice::Text))
-            continue;
-        const QJsonObject cfg =
-            QJsonDocument::fromJson(file.readAll()).object();
-        file.close();
-        if (cfg.isEmpty())
+        InstanceIdentity identity;
+        if (!readInstanceIdentity(folder, &identity))
             continue;
 
-        const QUuid storedUuid(cfg.value(Plugin::Uuid).toString());
-        if (!pluginUuid.isNull() && storedUuid == pluginUuid)
-            return id;
-        if (!descriptor.isEmpty() &&
-            cfg.value(Plugin::ConfigPath).toString() == descriptor)
-            return id;
+        // Folders normally belong to the same plugin only when the fixed UUID
+        // matches. An exact descriptor-path match is even stronger evidence: it
+        // also recovers instances whose stored UUID was corrupted by an older
+        // run, so their local UUID (and the default-main choice) stays stable.
+        const QString candidateRel = normalizedPath(identity.configPathRel);
+        const QString candidatePath = normalizedPath(identity.configPath);
+        const bool sameDescriptor =
+            (!descriptorRel.isEmpty() && !candidateRel.isEmpty() &&
+             candidateRel == descriptorRel) ||
+            (!descriptorAbs.isEmpty() && !candidatePath.isEmpty() &&
+             candidatePath == descriptorAbs);
+        if (!pluginUuid.isNull() && !sameDescriptor) {
+            const QUuid storedUuid(identity.uuid);
+            if (storedUuid.isNull() || storedUuid != pluginUuid)
+                continue;
+        }
+
+        Candidate candidate;
+        candidate.id = id;
+        candidate.rel = candidateRel;
+        candidate.path = candidatePath;
+        candidate.modified = folder.lastModified();
+        candidates.append(candidate);
     }
+
+    if (candidates.isEmpty())
+        return QUuid();
+
+    // Deterministic tie-breaker: newer folder first, then UUID for a stable order.
+    const auto pick = [](QVector<Candidate> list) -> QUuid {
+        std::sort(list.begin(), list.end(),
+                  [](const Candidate &a, const Candidate &b) {
+                      if (a.modified != b.modified)
+                          return a.modified > b.modified;
+                      return a.id.toString() < b.id.toString();
+                  });
+        return list.first().id;
+    };
+
+    if (!descriptorRel.isEmpty()) {
+        QVector<Candidate> exact;
+        for (const Candidate &candidate : candidates) {
+            if (!candidate.rel.isEmpty() && candidate.rel == descriptorRel)
+                exact.append(candidate);
+        }
+        if (!exact.isEmpty())
+            return pick(exact);
+    }
+
+    if (!descriptorAbs.isEmpty()) {
+        QVector<Candidate> exact;
+        for (const Candidate &candidate : candidates) {
+            if (!candidate.path.isEmpty() && candidate.path == descriptorAbs)
+                exact.append(candidate);
+        }
+        if (!exact.isEmpty())
+            return pick(exact);
+    }
+
+    // Last resort: a unique match on the last two path segments. Only applied
+    // when exactly one instance matches, so ambiguity never merges instances.
+    if (!descriptorAbs.isEmpty()) {
+        const QStringList wanted = pathTail(descriptorAbs, 2);
+        if (!wanted.isEmpty()) {
+            QVector<Candidate> suffix;
+            for (const Candidate &candidate : candidates) {
+                if (candidate.path.isEmpty())
+                    continue;
+                if (pathTail(candidate.path, wanted.size()) == wanted)
+                    suffix.append(candidate);
+            }
+            if (suffix.size() == 1)
+                return suffix.first().id;
+        }
+    }
+
     return QUuid();
 }
 
@@ -163,8 +298,19 @@ bool WPluginManager::addPlugin(WPlugin *plugin) {
 
     plugin->setMetaData(Plugin::LocalUuid, newId);
 
+    // Store the descriptor path relative to the exe in config.json together with
+    // the rest of the state, so instance discovery survives moving the install.
+    const QString exeFolder = WPath().getModuleFolder();
+    const QString descriptor = plugin->configPath();
+    if (!descriptor.isEmpty()) {
+        QString relative =
+            QDir::cleanPath(QDir(exeFolder).relativeFilePath(descriptor));
+        relative.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        plugin->setMetaData(Instance::ConfigPathRel, relative);
+    }
+
     // Unified storage root <module folder>/data/<local uuid>/ holds only two
-    // entries: config.json (this plugin's configuration) and data/ (its data).
+    // entries: config.json (configuration + identity) and data/ (its data).
     WPath().ensureDataFolder(newId);
     // Restore the state the previous run persisted in config.json.
     plugin->loadInstanceConfig();
@@ -172,7 +318,8 @@ bool WPluginManager::addPlugin(WPlugin *plugin) {
     const QString baseName = plugin->name();
     const QString uniqueName = makeUniquePluginName(baseName, newId);
     plugin->setName(uniqueName);
-    // The descriptor is never modified; persist straight into the data folder.
+    // The descriptor is never modified; persist identity and state straight into
+    // the single config.json in the data folder.
     plugin->persistMetaData();
 
     d->plugins.insert(newId, plugin);

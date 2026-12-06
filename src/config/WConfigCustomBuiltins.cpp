@@ -143,6 +143,19 @@ QVariant WConfigLabelEditor::editValue() const { return m_label->text(); }
 
 void WConfigLabelEditor::setEditValue(const QVariant &v) { m_label->setText(v.toString()); }
 
+WConfigDisplayEditor::WConfigDisplayEditor(QWidget *parent) : QWidget(parent) {
+    // A container only: no child widget is created here. The caller fills the
+    // layout through editorWidget().
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+    setLayout(layout);
+}
+
+QVariant WConfigDisplayEditor::editValue() const { return QVariant(); }
+
+void WConfigDisplayEditor::setEditValue(const QVariant &v) { Q_UNUSED(v); }
+
 void registerBuiltinCustomTypes() {
     // Registered with the other built-in types, so no host has to do it.
     ::registerUrlSchemeConfigTypes();
@@ -208,6 +221,24 @@ void registerBuiltinCustomTypes() {
         return static_cast<QWidget *>(editor);
     };
     reg.registerType(label);
+
+    // Container-only host: keeps no value and is never written to the file. The
+    // caller supplies the content through the editor's editorWidget().
+    WConfigCustomType display;
+    display.typeName = QStringLiteral("display");
+    display.serialize = [](const QVariant &v) { return v; };
+    display.deserialize = [](const QVariant &v) { return v; };
+    display.defaultValue = QVariant();
+    display.suppressEditButtons = true;
+    display.containerOnly = true;
+    display.persistable = false;
+    display.editorFactory = [](QWidget *parent, WCustomEditorInterface **out) {
+        WConfigDisplayEditor *editor = new WConfigDisplayEditor(parent);
+        if (out)
+            *out = editor;
+        return static_cast<QWidget *>(editor);
+    };
+    reg.registerType(display);
 }
 
 } // namespace we::config

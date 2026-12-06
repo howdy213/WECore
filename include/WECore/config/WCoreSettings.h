@@ -48,7 +48,7 @@ public:
     static void buildTemplate(WConfigTemplate &root);
 
     /// Absolute config path of a base-setting @p key, i.e.
-    /// "基础设置/<key>". Use it for every read/write of the base settings.
+    /// "BasicSettings/<key>". Use it for every read/write of the base settings.
     static QString path(const char *key);
 
     /// Creates the shared settings dialog for the global config, or nullptr when
@@ -67,6 +67,12 @@ public:
 
     /// Re-reads the Style section of @p config and applies it to the application.
     static void applyStyle(WConfig *config);
+
+    /// Applies the start-at-login choice stored in @p config to the Windows Task
+    /// Scheduler. When it fails, a warning owned by @p parent is shown and the
+    /// stored value is reverted, so the setting keeps matching the real task.
+    /// Returns false when the value had to be reverted.
+    static bool applyAutoStart(WConfig *config, QWidget *parent = nullptr);
 
     /// Applies the instance URL scheme and the alias stored in @p config to the
     /// running URL dispatcher, so a change made in a settings page takes effect

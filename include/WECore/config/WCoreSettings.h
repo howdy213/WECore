@@ -38,8 +38,7 @@ class WConfigWidget;
  *
  * A host builds the base entries into its own root template through
  * buildTemplate(); any plugin that becomes the main widget can then open the
- * shared settings dialog with showDialog() without duplicating the code the
- * ClassSuite host used to keep in main.cpp.
+ * shared settings dialog with showDialog().
  */
 class WE_EXPORT WCoreSettings {
 public:

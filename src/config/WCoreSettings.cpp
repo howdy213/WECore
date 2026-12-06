@@ -23,8 +23,11 @@
 
 #include "WECore/config/WConfig.h"
 #include "WECore/config/WConfigDocument.h"
+#include "WECore/config/WConfigGroupWidget.h"
 #include "WECore/config/WConfigItemInfo.h"
+#include "WECore/config/WConfigItemWidget.h"
 #include "WECore/config/WConfigTemplate.h"
+#include "WECore/config/WConfigViewer.h"
 #include "WECore/config/WConfigWidget.h"
 #include "WECore/style/wstyle.h"
 #include "WECore/system/wautostart.h"
@@ -33,9 +36,12 @@
 #include "WECore/we/weclass.h"
 
 #include <QDialog>
+#include <QHBoxLayout>
+#include <QLabel>
 #include <QMessageBox>
 #include <QObject>
 #include <QVariantMap>
+#include <QWidget>
 
 namespace we::config {
 
@@ -44,6 +50,8 @@ using namespace we::Consts;
 namespace {
 constexpr auto kAutoStartDir = "AutoStart";
 constexpr auto kAutoStartModeKey = "Mode";
+constexpr auto kAutoStartTaskKey = "TaskName";
+constexpr auto kAutoStartRowGroupId = "autostart-row";
 } // namespace
 
 QString WCoreSettings::path(const char *key) {
@@ -97,9 +105,10 @@ void WCoreSettings::buildTemplate(WConfigTemplate &root) {
                        QObject::tr("General application settings"));
     // WStyle supplies the "Style" section template; it holds no config itself.
     style::WStyle::buildTemplate(root, Config::Style);
-
-    // Start-at-login: a stable English value is stored; the task itself is
-    // created by WAutostart when the settings are saved.
+    // Start-at-login:
+    // 1. Mode is a Select (Off/User/Admin).
+    // 2. TaskName is a Label (read-only), showing the actual task name generated
+    // by WAutostart.
     root.addSelect(
         QString::fromLatin1(kAutoStartDir), kAutoStartModeKey,
         WConfigItemInfo()
@@ -107,11 +116,11 @@ void WCoreSettings::buildTemplate(WConfigTemplate &root) {
             .displayName(QObject::tr("Start at login"))
             .description(QObject::tr(
                 "Registers this program in Windows Task Scheduler so it starts "
-                "when the user logs on. \"Administrator\" runs it elevated and "
-                "asks for consent when the setting is applied."))
-            .options(QStringList() << QStringLiteral("Off")
-                                   << QStringLiteral("User")
-                                   << QStringLiteral("Administrator")));
+                "when the user logs on. \"Admin\" runs it elevated and "
+                "asks for consent when the setting is applied. Task name: ") + WAutostart::taskName())
+            .options(QStringList()
+                     << QStringLiteral("Off") << QStringLiteral("User")
+                                   << QStringLiteral("Admin")));
     root.setViewerMeta(QString::fromLatin1(kAutoStartDir),
                        QObject::tr("Auto start"),
                        QObject::tr("Controls whether the program starts when "
@@ -119,8 +128,6 @@ void WCoreSettings::buildTemplate(WConfigTemplate &root) {
 }
 
 QDialog *WCoreSettings::createDialog(QWidget *parent) {
-    // Named configManager: inside we::config the plain name "config" would
-    // resolve to the enclosing namespace rather than to this local variable.
     auto *configManager =
         we::WE::inst() ? we::WE::inst()->getWEClass()->configManager() : nullptr;
     if (!configManager)
@@ -132,13 +139,13 @@ QDialog *WCoreSettings::createDialog(QWidget *parent) {
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle(QObject::tr("Settings"));
     dialog->resize(760, 560);
+
     // A successful save may have changed the appearance: re-read the Style
     // section and apply it right away.
     QObject::connect(dialog, &QDialog::accepted, dialog,
                      [configManager]() { applyStyle(configManager); });
     return dialog;
 }
-
 bool WCoreSettings::showDialog(QWidget *parent) {
     QDialog *dialog = createDialog(parent);
     if (!dialog)
@@ -161,9 +168,9 @@ void WCoreSettings::syncToHost(WConfig *source) {
     }
     const QVariantMap style = source->valueMap(Config::Style);
     for (auto it = style.cbegin(); it != style.cend(); ++it)
-        configManager->setValue(
-            QString::fromLatin1(Config::Style) + QLatin1Char('/') + it.key(),
-            it.value());
+        configManager->setValue(QString::fromLatin1(Config::Style) +
+                                    QLatin1Char('/') + it.key(),
+                                it.value());
 
     // A plugin started on its own also builds the AutoStart section. Copy it to
     // the host configuration and refresh the scheduled task only when it changed,
@@ -182,7 +189,7 @@ void WCoreSettings::syncToHost(WConfig *source) {
 
     if (sourceAutoStart.isValid() &&
         configManager->value(autoStartPath, QStringLiteral("Off")).toString() !=
-            previousAutoStart)
+                                         previousAutoStart)
         applyAutoStart(configManager);
 }
 
@@ -191,11 +198,10 @@ void WCoreSettings::applyStyle(WConfig *config) {
         return;
 
     const QVariantMap values = config->valueMap(Config::Style);
-    const QString name =
-        values
-            .value(QString::fromLatin1(style::KeyStyleName),
-                   QString::fromLatin1(style::StyleDefault))
-            .toString();
+    const QString name = values
+                             .value(QString::fromLatin1(style::KeyStyleName),
+                                    QString::fromLatin1(style::StyleDefault))
+                             .toString();
     style::WStyle *style = style::WStyle::create(name);
     // The configured style is unavailable, for instance because the style plugin
     // it comes from is not installed: fall back to the default look.
@@ -211,7 +217,8 @@ bool WCoreSettings::applyAutoStart(WConfig *config, QWidget *parent) {
 
     const QString path = QString::fromLatin1(kAutoStartDir) + QLatin1Char('/') +
                          QString::fromLatin1(kAutoStartModeKey);
-    const QString previous = config->value(path, QStringLiteral("Off")).toString();
+    const QString previous =
+        config->value(path, QStringLiteral("Off")).toString();
     const WAutostart::Mode mode = WAutostart::modeFromString(previous);
 
     QString error;

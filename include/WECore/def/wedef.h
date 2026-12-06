@@ -90,7 +90,7 @@ constexpr auto Language = "Language";       ///< string(zh_CN|en_US)
 constexpr auto Style = "Style";             ///< map(StyleName|Theme|StyleFile|ThemeFile)
 constexpr auto UrlScheme = "UrlScheme";     ///< string; "we-<5 digits>" protocol of this instance
 constexpr auto CustomUrlScheme =
-    "CustomUrlScheme"; ///< string; optional readable protocol, e.g. "ClassSuite"
+    "CustomUrlScheme"; ///< string; optional readable protocol, e.g. "Custom"
 constexpr auto PluginSchemes =
     "PluginSchemes"; ///< map(scheme -> plugin id) registered by plugins
 } // namespace Config

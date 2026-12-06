@@ -53,8 +53,10 @@ public:
     /// @param error Receives a human readable reason when this returns false.
     static bool apply(Mode mode, QString *error = nullptr);
 
-    /// Name of the scheduled task, identical across versions so upgrades keep
-    /// finding the existing entry.
+    /// Name of the scheduled task: the first six hex digits of the host
+    /// executable's absolute path, suffixed with "-Autostart". It stays identical
+    /// across versions of the same installation, so upgrades keep finding the
+    /// existing entry, while different installations get their own task.
     static QString taskName();
 
 private:

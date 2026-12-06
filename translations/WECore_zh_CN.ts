@@ -8,8 +8,8 @@
         <translation>开机自启</translation>
     </message>
     <message>
-        <source>Registers this program in Windows Task Scheduler so it starts when the user logs on. &quot;Administrator&quot; runs it elevated and asks for consent when the setting is applied.</source>
-        <translation>使用 Windows 任务计划程序在用户登录时启动本程序。选择「管理员」会以最高权限运行，应用设置时需授权。</translation>
+        <source>Registers this program in Windows Task Scheduler so it starts when the user logs on. &quot;Admin&quot; runs it elevated and asks for consent when the setting is applied. Task name: </source>
+        <translation>使用 Windows 任务计划程序在用户登录时启动本程序。选择「管理员」会以最高权限运行，应用设置时需授权。任务名：</translation>
     </message>
     <message>
         <source>Administrator authorization canceled.</source>
@@ -63,83 +63,83 @@
         <translation>无法解析服务 “%1”</translation>
     </message>
     <message>
-        <location filename="../../../src/main.cpp" line="188"/>
+        <location filename="../src/config/WCoreSettings.cpp" line="188"/>
         <source>Local id of the main widget</source>
         <translation>主控件本地ID</translation>
     </message>
     <message>
-        <location filename="../../../src/main.cpp" line="192"/>
+        <location filename="../src/config/WCoreSettings.cpp" line="192"/>
         <source>UI language</source>
         <translation>界面语言</translation>
     </message>
     <message>
-        <location filename="../../../src/main.cpp" line="193"/>
+        <location filename="../src/config/WCoreSettings.cpp" line="193"/>
         <source>Takes effect after a restart</source>
         <translation>重启后生效</translation>
     </message>
     <message>
-        <location filename="../../../src/main.cpp" line="199"/>
+        <location filename="../src/config/WCoreSettings.cpp" line="199"/>
         <source>Scale</source>
         <translation>缩放</translation>
     </message>
     <message>
-        <location filename="../../../src/main.cpp" line="203"/>
+        <location filename="../src/config/WCoreSettings.cpp" line="203"/>
         <source>Font scaling</source>
         <translation>字体缩放</translation>
     </message>
     <message>
-        <location filename="../../../src/main.cpp" line="207"/>
+        <location filename="../src/config/WCoreSettings.cpp" line="207"/>
         <source>Instance URL scheme</source>
         <translation>实例 URL 协议号</translation>
     </message>
     <message>
-        <location filename="../../../src/main.cpp" line="238"/>
+        <location filename="../src/config/WCoreSettings.cpp" line="238"/>
         <source>Instance URL scheme / alias</source>
         <translation>实例 URL 协议号 / 协议别名</translation>
     </message>
     <message>
-        <location filename="../../../src/main.cpp" line="213"/>
+        <location filename="../src/config/WCoreSettings.cpp" line="213"/>
         <source>Custom URL scheme</source>
         <translation>协议别名（完整协议名）</translation>
     </message>
     <message>
-        <location filename="../../../src/main.cpp" line="210"/>
+        <location filename="../src/config/WCoreSettings.cpp" line="210"/>
         <source>Five digit number, also the local HTTP port. The alias opens the same instance.</source>
         <translation>5 位数字，同时作为本地 HTTP 端口；右侧别名可用于打开同一实例。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/utils/wshortcut.cpp" line="65"/>
+        <location filename="../src/utils/wshortcut.cpp" line="65"/>
         <source>A shortcut path and a target are required.</source>
         <translation>需要提供快捷方式路径和目标。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/utils/wshortcut.cpp" line="75"/>
+        <location filename="../src/utils/wshortcut.cpp" line="75"/>
         <source>COM could not be initialized (0x%1).</source>
         <translation>无法初始化 COM（0x%1）。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/utils/wshortcut.cpp" line="93"/>
+        <location filename="../src/utils/wshortcut.cpp" line="93"/>
         <source>Cannot create the shell link object.</source>
         <translation>无法创建 Shell 链接对象。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/utils/wshortcut.cpp" line="109"/>
+        <location filename="../src/utils/wshortcut.cpp" line="109"/>
         <source>Cannot persist the shell link.</source>
         <translation>无法保存 Shell 链接。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/utils/wshortcut.cpp" line="114"/>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/utils/wshortcut.cpp" line="155"/>
+        <location filename="../src/utils/wshortcut.cpp" line="114"/>
+        <location filename="../src/utils/wshortcut.cpp" line="155"/>
         <source>Cannot write &quot;%1&quot;.</source>
         <translation>无法写入“%1”。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/utils/wshortcut.cpp" line="125"/>
+        <location filename="../src/utils/wshortcut.cpp" line="125"/>
         <source>Creating shortcuts is only implemented on Windows.</source>
         <translation>仅在 Windows 上实现了快捷方式创建。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/utils/wshortcut.cpp" line="146"/>
+        <location filename="../src/utils/wshortcut.cpp" line="146"/>
         <source>A shortcut path and a valid URL are required.</source>
         <translation>需要提供快捷方式路径和有效的 URL。</translation>
     </message>
@@ -617,34 +617,34 @@ Plugins: %2</source>
         <translation>无法写入文件：%1</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/plugin/wpluginconfigwidget.cpp" line="967"/>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/plugin/wpluginconfigwidget.cpp" line="1077"/>
+        <location filename="../src/plugin/wpluginconfigwidget.cpp" line="967"/>
+        <location filename="../src/plugin/wpluginconfigwidget.cpp" line="1077"/>
         <source>Plugin bundle (*.zip)</source>
         <translation>插件包 (*.zip)</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/plugin/wpluginconfigwidget.cpp" line="982"/>
+        <location filename="../src/plugin/wpluginconfigwidget.cpp" line="982"/>
         <source>Cannot read the bundle:
 %1</source>
         <translation>无法读取插件包：
 %1</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/plugin/wpluginconfigwidget.cpp" line="986"/>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/plugin/wpluginconfigwidget.cpp" line="1097"/>
+        <location filename="../src/plugin/wpluginconfigwidget.cpp" line="986"/>
+        <location filename="../src/plugin/wpluginconfigwidget.cpp" line="1097"/>
         <source>Packages: %1</source>
         <translation>包：%1</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/plugin/wpluginconfigwidget.cpp" line="990"/>
+        <location filename="../src/plugin/wpluginconfigwidget.cpp" line="990"/>
         <source>Already installed: %1
 Choose Yes to replace them.</source>
         <translation>已安装：%1
 选择“是”以覆盖。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/plugin/wpluginconfigwidget.cpp" line="1001"/>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/plugin/wpluginconfigwidget.cpp" line="1040"/>
+        <location filename="../src/plugin/wpluginconfigwidget.cpp" line="1001"/>
+        <location filename="../src/plugin/wpluginconfigwidget.cpp" line="1040"/>
         <source>Warnings:
 %1</source>
         <translation>警告：
@@ -790,52 +790,52 @@ Choose Yes to replace them.</source>
         <translation>“%1” 已被应用程序自身保留。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/system/wurlscheme.cpp" line="321"/>
+        <location filename="../src/system/wurlscheme.cpp" line="321"/>
         <source>&quot;%1&quot; is already used as the custom scheme.</source>
         <translation>“%1”已被用作自定义协议名。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/system/wurlscheme.cpp" line="334"/>
+        <location filename="../src/system/wurlscheme.cpp" line="334"/>
         <source>Port %1 (from &quot;%2&quot;) is already in use.</source>
         <translation>端口 %1（来自“%2”）已被占用。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/system/wurlscheme.cpp" line="358"/>
+        <location filename="../src/system/wurlscheme.cpp" line="358"/>
         <source>The scheme cannot be empty.</source>
         <translation>协议名不能为空。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/system/wurlscheme.cpp" line="363"/>
+        <location filename="../src/system/wurlscheme.cpp" line="363"/>
         <source>&quot;%1&quot; is not a valid scheme: use letters, digits, &apos;+&apos;, &apos;-&apos; or &apos;.&apos;, starting with a letter.</source>
         <translation>“%1”不是有效的协议名：请使用字母、数字、“+”“-”或“.”，且以字母开头。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/system/wurlscheme.cpp" line="370"/>
+        <location filename="../src/system/wurlscheme.cpp" line="370"/>
         <source>Schemes starting with &quot;we-&quot; are reserved for the numeric instance scheme.</source>
         <translation>以“we-”开头的协议名保留给数字实例协议使用。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/system/wurlscheme.cpp" line="376"/>
+        <location filename="../src/system/wurlscheme.cpp" line="376"/>
         <source>&quot;%1&quot; is already used by this instance.</source>
         <translation>“%1”已被当前实例使用。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/system/wurlscheme.cpp" line="381"/>
+        <location filename="../src/system/wurlscheme.cpp" line="381"/>
         <source>&quot;%1&quot; is already registered by a plugin.</source>
         <translation>“%1”已被插件注册。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/system/wurlscheme.cpp" line="390"/>
+        <location filename="../src/system/wurlscheme.cpp" line="390"/>
         <source>&quot;%1&quot; is already registered by another program.</source>
         <translation>“%1”已被其他程序注册。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/system/wurlscheme.cpp" line="469"/>
+        <location filename="../src/system/wurlscheme.cpp" line="469"/>
         <source>&quot;%1&quot; is reserved for the custom instance scheme.</source>
         <translation>“%1”保留给自定义实例协议使用。</translation>
     </message>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/system/wurlscheme.cpp" line="475"/>
+        <location filename="../src/system/wurlscheme.cpp" line="475"/>
         <source>&quot;%1&quot; is not a valid scheme name.</source>
         <translation>“%1”不是有效的协议名。</translation>
     </message>
@@ -1444,7 +1444,7 @@ Value: %3</source>
 <context>
     <name>we::WLocalServer</name>
     <message>
-        <location filename="../E:/Material/Git/ClassSuite/ClassSuite/deps/WECore/src/system/wlocalserver.cpp" line="95"/>
+        <location filename="../src/system/wlocalserver.cpp" line="95"/>
         <source>Invalid port %1.</source>
         <translation>端口 %1 无效。</translation>
     </message>

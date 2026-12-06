@@ -23,6 +23,7 @@
 #include "WECore/system/wautostart.h"
 
 #include <QCoreApplication>
+#include <QCryptographicHash>
 #include <QDir>
 #include <QObject>
 #include <QProcess>
@@ -37,8 +38,6 @@
 namespace we {
 
 namespace {
-
-constexpr auto kTaskName = "ClassSuiteAutostart";
 
 #ifdef Q_OS_WIN
 QString schTasksPath() {
@@ -88,7 +87,17 @@ RunResult runSchTasks(const QString &params, bool elevate) {
 
 } // namespace
 
-QString WAutostart::taskName() { return QString::fromLatin1(kTaskName); }
+QString WAutostart::taskName() {
+    // Derive the name from the host executable path so separate installations (and
+    // debug/release builds) never share or overwrite each other's scheduled task.
+    const QString exe = QCoreApplication::applicationFilePath();
+    const QString digest =
+        QString::fromLatin1(QCryptographicHash::hash(exe.toUtf8(),
+                                                    QCryptographicHash::Sha256)
+                                .toHex()
+                                .left(6));
+    return digest + QStringLiteral("-Autostart");
+}
 
 QString WAutostart::modeToString(Mode mode) {
     switch (mode) {

@@ -1,8 +1,6 @@
 /**
  * @file urlschemeconfig.h
  * @brief Config editor for the instance URL scheme: port and alias in one row.
- * @details Moved here from the ClassSuite shell so every host gets the same
- * editor, and so its texts go through the WECore translation catalogue.
  *
  * @author howdy213
  * @date 2026-09-25
